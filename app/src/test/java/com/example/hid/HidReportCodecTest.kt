@@ -7,32 +7,50 @@ import org.junit.Test
 class HidReportCodecTest {
 
     @Test
-    fun `encodeReport formats 4-byte report protocol payload`() {
-        val report = HidReportAccumulator.encodeReport(
+    fun `encodeMouseReport formats 5-byte report protocol payload with AC Pan`() {
+        val report = HidReportAccumulator.encodeMouseReport(
             buttons = HidMouseDescriptor.BUTTON_LEFT or HidMouseDescriptor.BUTTON_RIGHT,
             dx = 12,
             dy = -8,
             wheel = -3,
+            pan = 4,
             bootMode = false
         )
         assertArrayEquals(
-            byteArrayOf(0x03, 12, (-8).toByte(), (-3).toByte()),
+            byteArrayOf(0x03, 12, (-8).toByte(), (-3).toByte(), 4),
             report
         )
     }
 
     @Test
-    fun `encodeReport formats 3-byte boot protocol payload`() {
-        val report = HidReportAccumulator.encodeReport(
+    fun `encodeMouseReport formats 3-byte boot protocol payload`() {
+        val report = HidReportAccumulator.encodeMouseReport(
             buttons = HidMouseDescriptor.BUTTON_LEFT,
             dx = 150,
             dy = -200,
             wheel = 5,
+            pan = 2,
             bootMode = true
         )
         assertArrayEquals(
             byteArrayOf(0x01, 127, (-127).toByte()),
             report
+        )
+    }
+
+    @Test
+    fun `encodeConsumerReport encodes volume up and down bits`() {
+        assertArrayEquals(
+            byteArrayOf(0x01),
+            HidReportAccumulator.encodeConsumerReport(HidMouseDescriptor.CONSUMER_VOLUME_UP)
+        )
+        assertArrayEquals(
+            byteArrayOf(0x02),
+            HidReportAccumulator.encodeConsumerReport(HidMouseDescriptor.CONSUMER_VOLUME_DOWN)
+        )
+        assertArrayEquals(
+            byteArrayOf(0x00),
+            HidReportAccumulator.encodeConsumerReport(HidMouseDescriptor.CONSUMER_NONE)
         )
     }
 
@@ -46,17 +64,18 @@ class HidReportCodecTest {
     }
 
     @Test
-    fun `buildChunkedReports splits large motion into 127-bounded steps`() {
-        val reports = HidReportAccumulator.buildChunkedReports(
+    fun `buildChunkedMouseReports splits large motion into 127-bounded steps`() {
+        val reports = HidReportAccumulator.buildChunkedMouseReports(
             buttons = HidMouseDescriptor.BUTTON_LEFT,
             dx = 300,
             dy = -140,
             wheel = 0,
+            pan = 0,
             bootMode = false
         )
         assertEquals(3, reports.size)
-        assertArrayEquals(byteArrayOf(0x01, 127, (-127).toByte(), 0), reports[0])
-        assertArrayEquals(byteArrayOf(0x01, 127, (-13).toByte(), 0), reports[1])
-        assertArrayEquals(byteArrayOf(0x01, 46, 0, 0), reports[2])
+        assertArrayEquals(byteArrayOf(0x01, 127, (-127).toByte(), 0, 0), reports[0])
+        assertArrayEquals(byteArrayOf(0x01, 127, (-13).toByte(), 0, 0), reports[1])
+        assertArrayEquals(byteArrayOf(0x01, 46, 0, 0, 0), reports[2])
     }
 }

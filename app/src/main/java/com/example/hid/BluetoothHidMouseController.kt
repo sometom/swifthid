@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHidDevice
+import android.bluetooth.BluetoothHidDeviceAppQosSettings
 import android.bluetooth.BluetoothHidDeviceAppSdpSettings
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -23,11 +24,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.Executors
 
 /**
- * Manages the Android BluetoothHidDevice profile lifecycle, SDP registration,
- * protocol callbacks, and low-latency mouse report transmission.
+ * Manages the Android BluetoothHidDevice profile lifecycle, SDP/QoS registration,
+ * Windows 10/11 & Android protocol callbacks, and low-latency Mouse + Consumer Volume reports.
  */
 class BluetoothHidMouseController(
-    private val context: Context,
+    context: Context,
     private val getLastConnectedAddress: () -> String?,
     private val onHostConnectedCallback: (String) -> Unit
 ) {
@@ -44,10 +45,13 @@ class BluetoothHidMouseController(
 
     private var hidDevice: BluetoothHidDevice? = null
     private var connectedDevice: BluetoothDevice? = null
+    private var pendingConnectAddress: String? = null
     private var isAppRegistered = false
     private var isBootProtocol = false
     private var currentButtons = 0
+    private var currentConsumerKeys = 0
     private var receiverRegistered = false
+    private var userRequestedDisconnect = false
 
     private val bluetoothReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -67,7 +71,9 @@ class BluetoothHidMouseController(
                     }
                 }
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
-                    if (_state.value is ConnectionState.ReadyDisconnected) {
+                    if (_state.value is ConnectionState.ReadyDisconnected ||
+                        _state.value is ConnectionState.Error
+                    ) {
                         publishReadyState()
                     }
                 }
@@ -121,7 +127,10 @@ class BluetoothHidMouseController(
             acquireHidProfileProxy(adapter)
         } else if (!isAppRegistered) {
             registerHidApp()
-        } else if (connectedDevice == null) {
+        } else if (connectedDevice == null &&
+            _state.value !is ConnectionState.Connecting &&
+            _state.value !is ConnectionState.Error
+        ) {
             publishReadyState()
         }
     }
@@ -173,7 +182,9 @@ class BluetoothHidMouseController(
                     hidDevice = null
                     isAppRegistered = false
                     connectedDevice = null
+                    pendingConnectAddress = null
                     currentButtons = 0
+                    currentConsumerKeys = 0
                     isBootProtocol = false
                     refreshAndEnsureInitialized()
                 }
@@ -193,10 +204,19 @@ class BluetoothHidMouseController(
 
         val sdpSettings = BluetoothHidDeviceAppSdpSettings(
             "SwiftHID Mouse",
-            "Wireless Bluetooth Trackpad",
+            "Wireless Mouse & Media Remote",
             "SwiftHID",
-            BluetoothHidDevice.SUBCLASS1_MOUSE,
+            BluetoothHidDevice.SUBCLASS1_COMBO,
             HidMouseDescriptor.REPORT_DESCRIPTOR
+        )
+
+        val outQos = BluetoothHidDeviceAppQosSettings(
+            BluetoothHidDeviceAppQosSettings.SERVICE_BEST_EFFORT,
+            800,
+            9,
+            0,
+            11250,
+            BluetoothHidDeviceAppQosSettings.MAX
         )
 
         val callback = object : BluetoothHidDevice.Callback() {
@@ -204,7 +224,9 @@ class BluetoothHidMouseController(
                 isAppRegistered = registered
                 if (!registered) {
                     connectedDevice = null
+                    pendingConnectAddress = null
                     currentButtons = 0
+                    currentConsumerKeys = 0
                     isBootProtocol = false
                     if (bluetoothAdapter?.isEnabled == true && hasConnectPermission()) {
                         _state.value = ConnectionState.Error(
@@ -215,10 +237,13 @@ class BluetoothHidMouseController(
                     return
                 }
 
-                // Check if system already holds an active HID connection or plugged host
                 val activeDevice = deviceProxy.connectedDevices.firstOrNull()
+                    ?: pluggedDevice?.takeIf {
+                        deviceProxy.getConnectionState(it) == BluetoothProfile.STATE_CONNECTED
+                    }
                 if (activeDevice != null) {
                     connectedDevice = activeDevice
+                    pendingConnectAddress = null
                     val hostName = safeDeviceName(activeDevice)
                     onHostConnectedCallback(activeDevice.address)
                     _state.value = ConnectionState.Connected(hostName, activeDevice.address)
@@ -231,26 +256,47 @@ class BluetoothHidMouseController(
                 if (device == null) return
                 when (state) {
                     BluetoothProfile.STATE_CONNECTING -> {
+                        userRequestedDisconnect = false
+                        pendingConnectAddress = device.address
                         _state.value = ConnectionState.Connecting(
                             hostName = safeDeviceName(device),
                             hostAddress = device.address
                         )
                     }
                     BluetoothProfile.STATE_CONNECTED -> {
+                        userRequestedDisconnect = false
+                        pendingConnectAddress = null
                         connectedDevice = device
                         currentButtons = 0
+                        currentConsumerKeys = 0
                         accumulator.reset()
                         val hostName = safeDeviceName(device)
                         onHostConnectedCallback(device.address)
                         _state.value = ConnectionState.Connected(hostName, device.address)
                     }
                     BluetoothProfile.STATE_DISCONNECTED -> {
+                        val wasConnectingThisHost =
+                            connectedDevice == null &&
+                                pendingConnectAddress == device.address &&
+                                !userRequestedDisconnect
+                        userRequestedDisconnect = false
+
                         if (connectedDevice?.address == device.address || connectedDevice == null) {
                             connectedDevice = null
+                            pendingConnectAddress = null
                             currentButtons = 0
+                            currentConsumerKeys = 0
                             isBootProtocol = false
                             accumulator.reset()
-                            publishReadyState()
+
+                            if (wasConnectingThisHost) {
+                                _state.value = ConnectionState.Error(
+                                    message = "Could not open HID link with ${safeDeviceName(device)}. On Windows PC, remove this phone in Bluetooth Settings and pair fresh while SwiftHID is open.",
+                                    bondedHosts = loadBondedHosts()
+                                )
+                            } else {
+                                publishReadyState()
+                            }
                         }
                     }
                 }
@@ -263,17 +309,61 @@ class BluetoothHidMouseController(
                 bufferSize: Int
             ) {
                 if (device == null || !hasConnectPermission()) return
-                val payload = HidReportAccumulator.encodeReport(
-                    buttons = currentButtons,
-                    dx = 0,
-                    dy = 0,
-                    wheel = 0,
-                    bootMode = isBootProtocol
-                )
-                deviceProxy.replyReport(device, type, id, payload)
+                if (type != BluetoothHidDevice.REPORT_TYPE_INPUT) {
+                    deviceProxy.reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ)
+                    return
+                }
+                if (isBootProtocol) {
+                    val payload = HidReportAccumulator.encodeMouseReport(
+                        buttons = currentButtons,
+                        dx = 0,
+                        dy = 0,
+                        wheel = 0,
+                        pan = 0,
+                        bootMode = true
+                    )
+                    deviceProxy.replyReport(device, type, id, payload)
+                    return
+                }
+
+                when (id.toInt()) {
+                    HidMouseDescriptor.REPORT_ID_MOUSE,
+                    HidMouseDescriptor.REPORT_ID_BOOT -> {
+                        val payload = HidReportAccumulator.encodeMouseReport(
+                            buttons = currentButtons,
+                            dx = 0,
+                            dy = 0,
+                            wheel = 0,
+                            pan = 0,
+                            bootMode = false
+                        )
+                        deviceProxy.replyReport(
+                            device,
+                            type,
+                            HidMouseDescriptor.REPORT_ID_MOUSE.toByte(),
+                            payload
+                        )
+                    }
+                    HidMouseDescriptor.REPORT_ID_CONSUMER -> {
+                        deviceProxy.replyReport(
+                            device,
+                            type,
+                            HidMouseDescriptor.REPORT_ID_CONSUMER.toByte(),
+                            HidReportAccumulator.encodeConsumerReport(currentConsumerKeys)
+                        )
+                    }
+                    else -> {
+                        deviceProxy.reportError(device, BluetoothHidDevice.ERROR_RSP_INVALID_RPT_ID)
+                    }
+                }
             }
 
-            override fun onSetReport(device: BluetoothDevice?, type: Byte, id: Byte, data: ByteArray?) {
+            override fun onSetReport(
+                device: BluetoothDevice?,
+                type: Byte,
+                id: Byte,
+                data: ByteArray?
+            ) {
                 if (device == null || !hasConnectPermission()) return
                 deviceProxy.reportError(device, BluetoothHidDevice.ERROR_RSP_SUCCESS)
             }
@@ -281,10 +371,24 @@ class BluetoothHidMouseController(
             override fun onSetProtocol(device: BluetoothDevice?, protocol: Byte) {
                 isBootProtocol = (protocol.toInt() == HidMouseDescriptor.PROTOCOL_BOOT_MODE)
             }
+
+            override fun onVirtualCableUnplug(device: BluetoothDevice?) {
+                if (device == null) return
+                if (connectedDevice?.address == device.address) {
+                    connectedDevice = null
+                    pendingConnectAddress = null
+                    currentButtons = 0
+                    currentConsumerKeys = 0
+                    isBootProtocol = false
+                    accumulator.reset()
+                    publishReadyState()
+                }
+            }
         }
 
         val initiated = try {
-            deviceProxy.registerApp(sdpSettings, null, null, hidExecutor, callback)
+            deviceProxy.registerApp(sdpSettings, null, outQos, hidExecutor, callback) ||
+                deviceProxy.registerApp(sdpSettings, null, null, hidExecutor, callback)
         } catch (_: SecurityException) {
             _state.value = ConnectionState.PermissionRequired
             return
@@ -325,6 +429,8 @@ class BluetoothHidMouseController(
             return
         } ?: return
 
+        userRequestedDisconnect = false
+        pendingConnectAddress = target.address
         _state.value = ConnectionState.Connecting(safeDeviceName(target), target.address)
         val started = try {
             deviceProxy.connect(target)
@@ -333,6 +439,7 @@ class BluetoothHidMouseController(
             false
         }
         if (!started) {
+            pendingConnectAddress = null
             _state.value = ConnectionState.Error(
                 message = "Unable to connect to ${safeDeviceName(target)}. Make sure Bluetooth is open on the host.",
                 bondedHosts = loadBondedHosts()
@@ -344,16 +451,29 @@ class BluetoothHidMouseController(
     fun disconnect() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         val deviceProxy = hidDevice ?: return
-        val device = connectedDevice ?: return
+        val activeOrPending = connectedDevice ?: pendingConnectAddress?.let { addr ->
+            try {
+                bluetoothAdapter?.getRemoteDevice(addr)
+            } catch (_: Exception) {
+                null
+            }
+        } ?: run {
+            publishReadyState()
+            return
+        }
         if (!hasConnectPermission()) return
 
-        // Release any held mouse buttons before disconnecting
+        userRequestedDisconnect = true
         if (currentButtons != 0) {
             currentButtons = 0
-            sendRawReport(0, 0, 0)
+            sendMouseRawReport(0, 0, 0, 0)
+        }
+        if (currentConsumerKeys != 0) {
+            currentConsumerKeys = 0
+            sendConsumerRawReport()
         }
         try {
-            deviceProxy.disconnect(device)
+            deviceProxy.disconnect(activeOrPending)
         } catch (_: SecurityException) {
             // Ignored
         }
@@ -362,13 +482,13 @@ class BluetoothHidMouseController(
     fun movePointer(dx: Float, dy: Float) {
         val (ix, iy) = accumulator.consumeMove(dx, dy)
         if (ix == 0 && iy == 0) return
-        sendMouseMotion(ix, iy, 0)
+        sendMouseMotion(ix, iy, 0, 0)
     }
 
-    fun scrollVertical(dWheel: Float) {
-        val iw = accumulator.consumeScroll(dWheel)
-        if (iw == 0) return
-        sendMouseMotion(0, 0, iw)
+    fun scroll(dWheel: Float, dPan: Float) {
+        val (iw, ip) = accumulator.consumeScroll(dWheel, dPan)
+        if (iw == 0 && ip == 0) return
+        sendMouseMotion(0, 0, iw, ip)
     }
 
     fun setButtonPressed(buttonMask: Int, pressed: Boolean) {
@@ -379,33 +499,62 @@ class BluetoothHidMouseController(
         }
         if (nextButtons == currentButtons) return
         currentButtons = nextButtons
-        sendRawReport(0, 0, 0)
+        sendMouseRawReport(0, 0, 0, 0)
     }
 
     fun clickButton(buttonMask: Int) {
         val prev = currentButtons
         currentButtons = prev or buttonMask
-        sendRawReport(0, 0, 0)
+        sendMouseRawReport(0, 0, 0, 0)
         currentButtons = prev and buttonMask.inv()
-        sendRawReport(0, 0, 0)
+        sendMouseRawReport(0, 0, 0, 0)
     }
 
-    private fun sendMouseMotion(dx: Int, dy: Int, wheel: Int) {
+    fun setConsumerKeyPressed(keyMask: Int, pressed: Boolean) {
+        val nextMask = if (pressed) {
+            currentConsumerKeys or keyMask
+        } else {
+            currentConsumerKeys and keyMask.inv()
+        }
+        if (nextMask == currentConsumerKeys) return
+        currentConsumerKeys = nextMask
+        sendConsumerRawReport()
+    }
+
+    fun releaseAllHeldInputs() {
+        if (currentButtons != 0) {
+            currentButtons = 0
+            sendMouseRawReport(0, 0, 0, 0)
+        }
+        if (currentConsumerKeys != 0) {
+            currentConsumerKeys = 0
+            sendConsumerRawReport()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun sendMouseMotion(dx: Int, dy: Int, wheel: Int, pan: Int) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         val deviceProxy = hidDevice ?: return
         val host = connectedDevice ?: return
         if (!hasConnectPermission()) return
 
-        val reports = HidReportAccumulator.buildChunkedReports(
+        val reportId = if (isBootProtocol) {
+            HidMouseDescriptor.REPORT_ID_BOOT
+        } else {
+            HidMouseDescriptor.REPORT_ID_MOUSE
+        }
+        val reports = HidReportAccumulator.buildChunkedMouseReports(
             buttons = currentButtons,
             dx = dx,
             dy = dy,
             wheel = wheel,
+            pan = pan,
             bootMode = isBootProtocol
         )
         for (report in reports) {
             try {
-                deviceProxy.sendReport(host, 0, report)
+                deviceProxy.sendReport(host, reportId, report)
             } catch (_: SecurityException) {
                 break
             }
@@ -413,21 +562,43 @@ class BluetoothHidMouseController(
     }
 
     @SuppressLint("MissingPermission")
-    private fun sendRawReport(dx: Int, dy: Int, wheel: Int) {
+    private fun sendMouseRawReport(dx: Int, dy: Int, wheel: Int, pan: Int) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         val deviceProxy = hidDevice ?: return
         val host = connectedDevice ?: return
         if (!hasConnectPermission()) return
 
-        val payload = HidReportAccumulator.encodeReport(
+        val reportId = if (isBootProtocol) {
+            HidMouseDescriptor.REPORT_ID_BOOT
+        } else {
+            HidMouseDescriptor.REPORT_ID_MOUSE
+        }
+        val payload = HidReportAccumulator.encodeMouseReport(
             buttons = currentButtons,
             dx = dx,
             dy = dy,
             wheel = wheel,
+            pan = pan,
             bootMode = isBootProtocol
         )
         try {
-            deviceProxy.sendReport(host, 0, payload)
+            deviceProxy.sendReport(host, reportId, payload)
+        } catch (_: SecurityException) {
+            // Ignored
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun sendConsumerRawReport() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        val deviceProxy = hidDevice ?: return
+        val host = connectedDevice ?: return
+        if (!hasConnectPermission()) return
+        if (isBootProtocol) return
+
+        val payload = HidReportAccumulator.encodeConsumerReport(currentConsumerKeys)
+        try {
+            deviceProxy.sendReport(host, HidMouseDescriptor.REPORT_ID_CONSUMER, payload)
         } catch (_: SecurityException) {
             // Ignored
         }
@@ -511,9 +682,11 @@ class BluetoothHidMouseController(
         }
         hidDevice = null
         connectedDevice = null
+        pendingConnectAddress = null
         isAppRegistered = false
         isBootProtocol = false
         currentButtons = 0
+        currentConsumerKeys = 0
         accumulator.reset()
     }
 

@@ -226,7 +226,7 @@ class TrackpadView @JvmOverloads constructor(
 
                 // Double-tap-and-hold starts drag lock
                 val withinDoubleTapTime = (now - lastTapUpTimeMs) <= doubleTapTimeoutMs
-                val withinDoubleTapSlop = hypot(event.x - lastTapUpX, event.y - lastTapUpY) <= touchSlop * 2.2f
+                val withinDoubleTapSlop = hypot(event.x - lastTapUpX, event.y - lastTapUpY) <= touchSlop * 2.8f
                 if (withinDoubleTapTime && withinDoubleTapSlop) {
                     isDragLocked = true
                     onDragStateChanged?.invoke(true)
@@ -279,8 +279,8 @@ class TrackpadView @JvmOverloads constructor(
                         if (movedBeyondSlop || hypot(rawDx, rawDy) > 0.5f) {
                             val distDp = hypot(rawDx, rawDy) / density
                             val speedDpPerMs = distDp / dtMs
-                            val gain = (0.95f + speedDpPerMs * 1.15f).coerceIn(0.95f, 2.5f)
-                            val normalizedScale = (1f / density) * 1.45f * gain
+                            val gain = (1.0f + speedDpPerMs * 1.25f).coerceIn(1.0f, 2.75f)
+                            val normalizedScale = (1f / density) * 1.65f * gain
                             onMove?.invoke(rawDx * normalizedScale, rawDy * normalizedScale)
                         }
                     }

@@ -50,8 +50,8 @@ class MouseViewModel(application: Application) : AndroidViewModel(application) {
         hidController.movePointer(dx, dy)
     }
 
-    fun onTrackpadScroll(dWheel: Float) {
-        hidController.scrollVertical(dWheel)
+    fun onTrackpadScroll(dWheel: Float, dPan: Float = 0f) {
+        hidController.scroll(dWheel, dPan)
     }
 
     fun onPrimaryTap() {
@@ -68,6 +68,18 @@ class MouseViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onRightButtonChanged(pressed: Boolean) {
         hidController.setButtonPressed(HidMouseDescriptor.BUTTON_RIGHT, pressed)
+    }
+
+    fun onVolumeUpChanged(pressed: Boolean) {
+        hidController.setConsumerKeyPressed(HidMouseDescriptor.CONSUMER_VOLUME_UP, pressed)
+    }
+
+    fun onVolumeDownChanged(pressed: Boolean) {
+        hidController.setConsumerKeyPressed(HidMouseDescriptor.CONSUMER_VOLUME_DOWN, pressed)
+    }
+
+    fun releaseHeldInputs() {
+        hidController.releaseAllHeldInputs()
     }
 
     override fun onCleared() {

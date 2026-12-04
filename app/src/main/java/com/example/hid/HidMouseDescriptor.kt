@@ -1,40 +1,59 @@
 package com.example.hid
 
 /**
- * Standard USB/Bluetooth HID Mouse Report Descriptor (Report-ID-free, 4-byte input report).
+ * Combined Bluetooth HID Report Descriptor (SUBCLASS1_COMBO) for Windows 10/11 & Android:
  *
- * Byte 0: Buttons bitmask (bit 0 = Left, bit 1 = Right, bit 2 = Middle, bits 3..7 = padding)
- * Byte 1: Relative X movement (-127..127)
- * Byte 2: Relative Y movement (-127..127)
- * Byte 3: Relative Vertical Wheel (-127..127)
+ * - Report ID 1 (5 bytes):
+ *   Byte 0: Buttons bitmask (bit 0 = Left, bit 1 = Right, bit 2 = Middle)
+ *   Byte 1: Relative X (-127..127)
+ *   Byte 2: Relative Y (-127..127)
+ *   Byte 3: Vertical Wheel (-127..127)
+ *   Byte 4: Horizontal Scroll AC Pan (-127..127)
  *
- * Compatible with Windows, macOS, Linux (BlueZ), and Android HID hosts out of the box.
+ * - Report ID 2 (1 byte):
+ *   Bit 0: Volume Increment (0xE9)
+ *   Bit 1: Volume Decrement (0xEA)
+ *   Bits 2..7: Constant padding
  */
 object HidMouseDescriptor {
+    const val REPORT_ID_BOOT = 0
+    const val REPORT_ID_MOUSE = 1
+    const val REPORT_ID_CONSUMER = 2
+
     const val BUTTON_LEFT = 0x01
     const val BUTTON_RIGHT = 0x02
     const val BUTTON_MIDDLE = 0x04
+
+    const val CONSUMER_NONE = 0x00
+    const val CONSUMER_VOLUME_UP = 0x01
+    const val CONSUMER_VOLUME_DOWN = 0x02
 
     const val PROTOCOL_BOOT_MODE = 0x00
     const val PROTOCOL_REPORT_MODE = 0x01
 
     val REPORT_DESCRIPTOR: ByteArray = byteArrayOf(
+        // Collection 1: Mouse (Report ID = 1)
         0x05.toByte(), 0x01.toByte(), // Usage Page (Generic Desktop)
         0x09.toByte(), 0x02.toByte(), // Usage (Mouse)
         0xA1.toByte(), 0x01.toByte(), // Collection (Application)
+        0x85.toByte(), 0x01.toByte(), //   Report ID (1)
         0x09.toByte(), 0x01.toByte(), //   Usage (Pointer)
         0xA1.toByte(), 0x00.toByte(), //   Collection (Physical)
+
+        // Buttons (3 bits + 5 padding bits)
         0x05.toByte(), 0x09.toByte(), //     Usage Page (Button)
         0x19.toByte(), 0x01.toByte(), //     Usage Minimum (Button 1)
         0x29.toByte(), 0x03.toByte(), //     Usage Maximum (Button 3)
         0x15.toByte(), 0x00.toByte(), //     Logical Minimum (0)
         0x25.toByte(), 0x01.toByte(), //     Logical Maximum (1)
-        0x95.toByte(), 0x03.toByte(), //     Report Count (3)
         0x75.toByte(), 0x01.toByte(), //     Report Size (1)
+        0x95.toByte(), 0x03.toByte(), //     Report Count (3)
         0x81.toByte(), 0x02.toByte(), //     Input (Data, Var, Abs)
-        0x95.toByte(), 0x01.toByte(), //     Report Count (1)
         0x75.toByte(), 0x05.toByte(), //     Report Size (5)
+        0x95.toByte(), 0x01.toByte(), //     Report Count (1)
         0x81.toByte(), 0x03.toByte(), //     Input (Const, Var, Abs)
+
+        // X, Y, Vertical Wheel
         0x05.toByte(), 0x01.toByte(), //     Usage Page (Generic Desktop)
         0x09.toByte(), 0x30.toByte(), //     Usage (X)
         0x09.toByte(), 0x31.toByte(), //     Usage (Y)
@@ -44,7 +63,34 @@ object HidMouseDescriptor {
         0x75.toByte(), 0x08.toByte(), //     Report Size (8)
         0x95.toByte(), 0x03.toByte(), //     Report Count (3)
         0x81.toByte(), 0x06.toByte(), //     Input (Data, Var, Rel)
-        0xC0.toByte(),                //   End Collection
-        0xC0.toByte()                 // End Collection
+
+        // Horizontal Scroll (Consumer Page AC Pan)
+        0x05.toByte(), 0x0C.toByte(), //     Usage Page (Consumer)
+        0x0A.toByte(), 0x38.toByte(), 0x02.toByte(), // Usage (AC Pan)
+        0x15.toByte(), 0x81.toByte(), //     Logical Minimum (-127)
+        0x25.toByte(), 0x7F.toByte(), //     Logical Maximum (127)
+        0x75.toByte(), 0x08.toByte(), //     Report Size (8)
+        0x95.toByte(), 0x01.toByte(), //     Report Count (1)
+        0x81.toByte(), 0x06.toByte(), //     Input (Data, Var, Rel)
+
+        0xC0.toByte(),                //   End Collection (Physical)
+        0xC0.toByte(),                // End Collection (Application)
+
+        // Collection 2: Consumer Control Volume Keys (Report ID = 2)
+        0x05.toByte(), 0x0C.toByte(), // Usage Page (Consumer)
+        0x09.toByte(), 0x01.toByte(), // Usage (Consumer Control)
+        0xA1.toByte(), 0x01.toByte(), // Collection (Application)
+        0x85.toByte(), 0x02.toByte(), //   Report ID (2)
+        0x15.toByte(), 0x00.toByte(), //   Logical Minimum (0)
+        0x25.toByte(), 0x01.toByte(), //   Logical Maximum (1)
+        0x75.toByte(), 0x01.toByte(), //   Report Size (1)
+        0x95.toByte(), 0x02.toByte(), //   Report Count (2)
+        0x09.toByte(), 0xE9.toByte(), //   Usage (Volume Increment)
+        0x09.toByte(), 0xEA.toByte(), //   Usage (Volume Decrement)
+        0x81.toByte(), 0x02.toByte(), //   Input (Data, Var, Abs)
+        0x75.toByte(), 0x06.toByte(), //   Report Size (6)
+        0x95.toByte(), 0x01.toByte(), //   Report Count (1)
+        0x81.toByte(), 0x03.toByte(), //   Input (Const, Var, Abs)
+        0xC0.toByte()                 // End Collection (Application)
     )
 }
