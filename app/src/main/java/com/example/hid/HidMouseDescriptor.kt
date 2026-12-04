@@ -1,7 +1,7 @@
 package com.example.hid
 
 /**
- * Combined Bluetooth HID Report Descriptor (SUBCLASS1_COMBO) for Windows 10/11 & Android:
+ * Combined Bluetooth HID Report Descriptor (SUBCLASS1_MOUSE) for Windows 10/11 & Android:
  *
  * - Report ID 1 (5 bytes):
  *   Byte 0: Buttons bitmask (bit 0 = Left, bit 1 = Right, bit 2 = Middle)

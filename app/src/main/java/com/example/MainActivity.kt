@@ -13,11 +13,13 @@ import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
@@ -29,15 +31,13 @@ import com.example.databinding.ItemBondedHostBinding
 import com.example.hid.BondedHost
 import com.example.hid.ConnectionState
 import com.example.hid.HostCategory
-import com.google.android.material.R as MaterialR
-import com.google.android.material.color.MaterialColors
-import com.google.android.material.snackbar.Snackbar
+import com.example.ui.ThemeColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : ComponentActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private val viewModel: MouseViewModel by viewModels()
@@ -89,6 +89,11 @@ class MainActivity : AppCompatActivity() {
         scrollRepeatJob?.cancel()
         scrollRepeatJob = null
         viewModel.releaseHeldInputs()
+    }
+
+    override fun onDestroy() {
+        updateShowWhenLocked(false)
+        super.onDestroy()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -182,11 +187,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupMouseScreen() {
-        binding.btnDisconnect.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            viewModel.disconnect()
-        }
-
         binding.trackpadView.apply {
             onMove = { dx, dy -> viewModel.onTrackpadMove(dx, dy) }
             onScroll = { dWheel -> viewModel.onTrackpadScroll(dWheel, 0f) }
@@ -283,19 +283,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderState(state: ConnectionState) {
-        val activeColor = MaterialColors.getColor(
-            binding.root,
-            MaterialR.attr.colorPrimary,
+        val activeColor = ThemeColors.resolveColor(
+            this,
+            R.attr.colorPrimary,
             0xFF67D4F5.toInt()
         )
-        val idleDotColor = MaterialColors.getColor(
-            binding.root,
-            MaterialR.attr.colorOutline,
+        val idleDotColor = ThemeColors.resolveColor(
+            this,
+            R.attr.colorOutline,
             0xFF88919C.toInt()
         )
-        val errorDotColor = MaterialColors.getColor(
-            binding.root,
-            MaterialR.attr.colorError,
+        val errorDotColor = ThemeColors.resolveColor(
+            this,
+            R.attr.colorError,
             0xFFCF6679.toInt()
         )
 
@@ -312,7 +312,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.trackpadView.isInputActive = isConnected
-        binding.trackpadView.keepScreenOn = isConnected
+        updateShowWhenLocked(isConnected)
 
         when (state) {
             is ConnectionState.Unsupported -> {
@@ -424,7 +424,7 @@ class MainActivity : AppCompatActivity() {
     private fun handleConnectScreenAction() {
         when (val state = viewModel.connectionState.value) {
             is ConnectionState.Unsupported -> {
-                Snackbar.make(binding.root, state.reason, Snackbar.LENGTH_SHORT).show()
+                Toast.makeText(this, state.reason, Toast.LENGTH_SHORT).show()
             }
             ConnectionState.PermissionRequired -> requestBluetoothPermissions()
             ConnectionState.BluetoothDisabled -> promptEnableBluetooth()
@@ -465,6 +465,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun openSystemBluetoothSettings() {
         startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+    }
+
+    @Suppress("DEPRECATION")
+    private fun updateShowWhenLocked(showWhenLocked: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(showWhenLocked)
+        } else {
+            if (showWhenLocked) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            }
+        }
     }
 
     private companion object {

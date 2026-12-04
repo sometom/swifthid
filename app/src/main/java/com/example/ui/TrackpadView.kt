@@ -13,8 +13,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import com.google.android.material.R as MaterialR
-import com.google.android.material.color.MaterialColors
+import androidx.core.graphics.ColorUtils
 import kotlin.math.hypot
 
 /**
@@ -110,31 +109,31 @@ class TrackpadView @JvmOverloads constructor(
     }
 
     fun refreshThemeColors() {
-        val surfaceColor = MaterialColors.getColor(
-            this,
-            MaterialR.attr.colorSurfaceContainerLow,
+        val surfaceColor = ThemeColors.resolveColor(
+            context,
+            com.example.R.attr.colorSurfaceContainerLow,
             0xFF1C1F24.toInt()
         )
-        val borderColor = MaterialColors.getColor(
-            this,
-            MaterialR.attr.colorOutlineVariant,
+        val borderColor = ThemeColors.resolveColor(
+            context,
+            com.example.R.attr.colorOutlineVariant,
             0xFF3E454E.toInt()
         )
-        val dotColor = MaterialColors.getColor(
-            this,
-            MaterialR.attr.colorOnSurfaceVariant,
+        val dotColor = ThemeColors.resolveColor(
+            context,
+            com.example.R.attr.colorOnSurfaceVariant,
             0xFF9BA3AE.toInt()
         )
-        primaryColor = MaterialColors.getColor(
-            this,
-            MaterialR.attr.colorPrimary,
+        primaryColor = ThemeColors.resolveColor(
+            context,
+            com.example.R.attr.colorPrimary,
             0xFF67D4F5.toInt()
         )
-        activeGlowColor = MaterialColors.compositeARGBWithAlpha(primaryColor, 58)
+        activeGlowColor = ColorUtils.setAlphaComponent(primaryColor, 58)
 
         bgPaint.color = surfaceColor
         borderPaint.color = borderColor
-        dotPaint.color = MaterialColors.compositeARGBWithAlpha(dotColor, 56)
+        dotPaint.color = ColorUtils.setAlphaComponent(dotColor, 56)
         ripplePaint.color = primaryColor
     }
 

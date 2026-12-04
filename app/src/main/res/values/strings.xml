@@ -9,18 +9,17 @@
     <string name="status_unsupported">HID unsupported</string>
     <string name="status_error">Connection issue</string>
 
-    <string name="subtitle_connected">Volume buttons control host audio</string>
+    <string name="subtitle_connected">Volume controls host · Back to disconnect</string>
     <string name="subtitle_connecting">Completing Bluetooth HID handshake…</string>
     <string name="subtitle_ready_hosts">Tap any paired device below to connect</string>
     <string name="subtitle_ready_no_hosts">Pair a PC or Android host to begin</string>
     <string name="subtitle_bt_off">Turn on Bluetooth to connect over HID</string>
     <string name="subtitle_permission_needed">Allow Nearby devices to use Bluetooth HID</string>
 
-    <string name="windows_pair_tip">Windows PC: tap Discoverable below, then pair from Windows Bluetooth Settings while this screen stays open.</string>
+    <string name="windows_pair_tip">Windows PC: if already paired before, remove/forget on both PC and Phone first, tap Discoverable (120s), then add this phone from Windows Bluetooth Settings.</string>
     <string name="section_paired_devices">Paired devices</string>
 
     <string name="action_connect">Connect</string>
-    <string name="action_disconnect">Disconnect</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_enable_bt">Turn On</string>
     <string name="action_grant_permission">Allow</string>
