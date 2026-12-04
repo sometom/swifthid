@@ -8,7 +8,7 @@ android {
 
   defaultConfig {
     applicationId = "com.aistudio.swifthid.mvhqkx"
-    minSdk = 24
+    minSdk = 28
     targetSdk = 36
     versionCode = 1
     versionName = "1.0"
@@ -57,9 +57,15 @@ android {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
   }
-  buildFeatures {
-    viewBinding = true
-    buildConfig = true
+  packaging {
+    resources {
+      excludes += listOf(
+        "META-INF/*.kotlin_module",
+        "META-INF/*.version",
+        "DebugProbesKt.bin",
+        "kotlin/**"
+      )
+    }
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
@@ -69,20 +75,8 @@ android {
 }
 
 dependencies {
-  implementation(libs.androidx.activity.ktx)
-  implementation(libs.androidx.core.ktx)
-  implementation(libs.androidx.lifecycle.runtime.ktx)
-  implementation(libs.androidx.lifecycle.viewmodel.ktx)
-  implementation(libs.kotlinx.coroutines.android)
-  implementation(libs.kotlinx.coroutines.core)
-
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
   testImplementation(libs.junit)
-  testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)
-
-  androidTestImplementation(libs.androidx.espresso.core)
-  androidTestImplementation(libs.androidx.junit)
-  androidTestImplementation(libs.androidx.runner)
 }

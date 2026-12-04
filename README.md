@@ -1,6 +1,6 @@
 # SwiftHID
 
-**SwiftHID** is an ultra-lightweight, offline, low-latency Android Bluetooth HID Mouse & Media Volume Remote built with Kotlin, native Android framework Views (`ComponentActivity` + XML + ViewBinding, zero Material/AppCompat/ConstraintLayout/Compose overhead), Android 12+ system Dynamic Color, and Android's `BluetoothHidDevice` API (Android 9+).
+**SwiftHID** is an ultra-lightweight, offline, low-latency Android Bluetooth HID Mouse & Media Volume Remote built with Kotlin, pure Android 9+ (`minSdk = 28`) framework Views (`android.app.Activity` + XML, zero AndroidX/Coroutines/ViewBinding/Compose/Material overhead), Android 12+ system Dynamic Color, and Android's `BluetoothHidDevice` API.
 
 ## Features
 
@@ -18,7 +18,7 @@
   - **Middle Button (`Right Click`)**: Supports both tap and press-and-hold right click.
 - **Physical Volume Button Forwarding**: When connected, pressing the phone's hardware Volume Up / Volume Down buttons sends HID Consumer Control volume commands (`0xE9` / `0xEA`, Report ID `2`) to the connected Windows PC or Android host without altering the phone's local media/ringer volume.
 - **Windows 10/11 & Android HID Compatibility**: Uses `SUBCLASS1_MOUSE` with explicit Report ID framing (`Report ID 1` 5-byte mouse + AC Pan, `Report ID 2` 1-byte consumer volume), `null` L2CAP QoS parameters (avoiding Windows FlowSpec rejections), strict `onGetReport` / `onSetProtocol` (Report & Boot protocol) / `onVirtualCableUnplug` handling, and clear Windows re-pairing guidance on connection failure.
-- **Tiny Footprint & 100% Offline**: No `INTERNET` permission, no Firebase/Google Services, no Jetpack Compose/Material/AppCompat bloat, and R8 code/resource shrinking enabled on both debug and release builds (~0.6 MB APK).
+- **Tiny Footprint & 100% Offline**: No `INTERNET` permission, no Firebase/Google Services, no AndroidX/Coroutines/ViewBinding/Material/Compose bloat, system typography + vector adaptive icon, and R8 code/resource shrinking enabled on both debug and release builds.
 
 ---
 
@@ -27,12 +27,12 @@
 Copy and paste the prompt below into Google AI Studio or an Android coding agent to recreate **SwiftHID** from scratch:
 
 ```text
-Build "SwiftHID", an offline, ultra-small, and fast native Android app in Kotlin using native Android framework Views + ViewBinding (`ComponentActivity`, `LinearLayout`, `FrameLayout`, `Button`, `ImageButton`, `ViewFlipper` — do NOT use Jetpack Compose, Material Components, AppCompat, ConstraintLayout, Firebase, Google Services, Retrofit/networking, or the INTERNET permission) that turns the phone into a Bluetooth Classic HID Mouse + Volume Remote compatible with both Windows 10/11 PCs and Android hosts.
+Build "SwiftHID", an offline, ultra-small, and fast native Android app (minSdk 28 / Android 9+) in Kotlin using pure Android framework APIs (`android.app.Activity`, `Application`, `Handler`, `LinearLayout`, `FrameLayout`, `Button`, `ImageButton`, `ViewFlipper` — zero AndroidX/Jetpack, zero Kotlin Coroutines, zero ViewBinding, zero Material/AppCompat/ConstraintLayout/Compose, zero Firebase/networking/INTERNET permission) that turns the phone into a Bluetooth Classic HID Mouse + Volume Remote compatible with both Windows 10/11 PCs and Android hosts.
 
 ### 1. App Identity, Stack & Visual Design
-- App name: "SwiftHID" (portrait-locked, edge-to-edge with WindowInsetsCompat padding).
-- Architecture: Single-Activity MVVM (`MainActivity` extending `ComponentActivity`, `MouseViewModel`, `SharedPreferences` for last connected host address) using StateFlow + `repeatOnLifecycle`.
-- Styling: Keep APK size tiny using `android:Theme.Material.Light.NoActionBar` / `values-night` `android:Theme.Material.NoActionBar`, custom semantic theme attributes in `attrs.xml`, Material 3 fallback colors in `values`/`values-night`, and native Android 12+ Dynamic Color in `values-v31`/`values-night-v31` using `@android:color/system_accent1_*` and `@android:color/system_neutral1_*`. Style cards and buttons with lightweight XML `<ripple>` + `<shape>` rounded drawables (`bg_card_high`, `bg_card_outlined`, `bg_card_clickable`, `bg_button_tonal`, `bg_button_primary_tonal`, `bg_button_outlined`). Include bundled local `.ttf` fonts (`Space Grotesk` for titles/buttons, `Inter` for body text) and a compact 264px adaptive launcher icon. Enable R8 (`isMinifyEnabled = true`, `isShrinkResources = true`) on both `debug` and `release`.
+- App name: "SwiftHID" (`minSdk = 28`, portrait-locked, edge-to-edge with native `WindowInsets` padding).
+- Architecture: Pure framework `MainActivity` (`android.app.Activity` + `findViewById` + `Handler`) backed by `SwiftHidApplication` holding the `BluetoothHidMouseController` + `SharedPreferences` across configuration changes and screen locks.
+- Styling: Keep APK size tiny using `android:Theme.Material.Light.NoActionBar` / `values-night` `android:Theme.Material.NoActionBar`, custom semantic theme attributes in `attrs.xml`, Material 3 fallback colors in `values`/`values-night`, and native Android 12+ Dynamic Color in `values-v31`/`values-night-v31` using `@android:color/system_accent1_*` and `@android:color/system_neutral1_*`. Style cards and buttons with lightweight XML `<ripple>` + `<shape>` rounded drawables (`bg_card_high`, `bg_card_outlined`, `bg_card_clickable`, `bg_button_tonal`, `bg_button_primary_tonal`, `bg_button_outlined`). Use built-in system fonts (`sans-serif-medium` for titles/buttons, `sans-serif` for body text) and a custom vector adaptive launcher icon (`ic_launcher_foreground.xml` + gradient `ic_launcher_background.xml` + quantized `PNG8` fallbacks). Enable R8 (`isMinifyEnabled = true`, `isShrinkResources = true`) on both `debug` and `release`, and exclude Kotlin/coroutines metadata resources in `packaging`.
 - Minimum touch target size of 48dp across all buttons and interactive rows.
 
 ### 2. Two-Screen One-Handed Flow (`ViewFlipper` in `activity_main.xml`)

@@ -13,7 +13,6 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import androidx.core.graphics.ColorUtils
 import kotlin.math.hypot
 
 /**
@@ -129,12 +128,16 @@ class TrackpadView @JvmOverloads constructor(
             com.example.R.attr.colorPrimary,
             0xFF67D4F5.toInt()
         )
-        activeGlowColor = ColorUtils.setAlphaComponent(primaryColor, 58)
+        activeGlowColor = withAlpha(primaryColor, 58)
 
         bgPaint.color = surfaceColor
         borderPaint.color = borderColor
-        dotPaint.color = ColorUtils.setAlphaComponent(dotColor, 56)
+        dotPaint.color = withAlpha(dotColor, 56)
         ripplePaint.color = primaryColor
+    }
+
+    private fun withAlpha(color: Int, alpha: Int): Int {
+        return (color and 0x00FFFFFF) or ((alpha and 0xFF) shl 24)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

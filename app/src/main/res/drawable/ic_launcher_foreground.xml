@@ -1,8 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/mouse_icon_fg_1796410256612"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Sleek wireless mouse silhouette centered inside the 66dp safe zone (21..87) -->
+    <path
+        android:fillColor="#E3F6FD"
+        android:pathData="M54,28 C41.8,28 33,36.8 33,49 L33,61 C33,73.2 42.4,81 54,81 C65.6,81 75,73.2 75,61 L75,49 C75,36.8 66.2,28 54,28 Z M52.5,35.5 L55.5,35.5 C56.9,35.5 58,36.6 58,38 L58,46 C58,47.4 56.9,48.5 55.5,48.5 L52.5,48.5 C51.1,48.5 50,47.4 50,46 L50,38 C50,36.6 51.1,35.5 52.5,35.5 Z" />
+    <!-- Subtle cyan button split & accent ring -->
+    <path
+        android:fillColor="#67D4F5"
+        android:pathData="M52.5,35.5 L55.5,35.5 C56.9,35.5 58,36.6 58,38 L58,46 C58,47.4 56.9,48.5 55.5,48.5 L52.5,48.5 C51.1,48.5 50,47.4 50,46 L50,38 C50,36.6 51.1,35.5 52.5,35.5 Z" />
+    <path
+        android:fillColor="#102735"
+        android:pathData="M35.5,51.5 L72.5,51.5 L72.5,53.5 L35.5,53.5 Z" />
+</vector>
