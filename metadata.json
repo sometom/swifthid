@@ -1,0 +1,6 @@
+{
+  "name": "SwiftHID",
+  "description": "Fast native Android Views Bluetooth HID mouse and multi-touch trackpad for PC and Android hosts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

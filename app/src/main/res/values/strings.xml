@@ -1,0 +1,44 @@
+<resources>
+    <string name="app_name">SwiftHID</string>
+    <string name="status_connected">Connected · %1$s</string>
+    <string name="status_connecting">Connecting to %1$s…</string>
+    <string name="status_ready">Ready to connect</string>
+    <string name="status_ready_with_host">Ready · %1$s</string>
+    <string name="status_bt_off">Bluetooth is off</string>
+    <string name="status_permission_needed">Bluetooth permission needed</string>
+    <string name="status_unsupported">HID unsupported</string>
+    <string name="status_error">Connection issue</string>
+
+    <string name="subtitle_connected">HID mouse active · screen stays awake</string>
+    <string name="subtitle_connecting">Completing Bluetooth HID handshake…</string>
+    <string name="subtitle_ready_no_hosts">Pair a PC or Android host in Bluetooth settings</string>
+    <string name="subtitle_ready_single">Tap Connect to link %1$s</string>
+    <string name="subtitle_ready_multi">Tap Connect to pick a paired device</string>
+    <string name="subtitle_bt_off">Turn on Bluetooth to use wireless mouse</string>
+    <string name="subtitle_permission_needed">Allow Nearby devices to connect over HID</string>
+
+    <string name="action_connect">Connect</string>
+    <string name="action_disconnect">Disconnect</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_enable_bt">Turn On</string>
+    <string name="action_grant_permission">Allow</string>
+    <string name="action_open_bt_settings">Bluetooth Settings</string>
+    <string name="action_make_discoverable">Make Discoverable (120s)</string>
+
+    <string name="cd_bt_settings">Open system Bluetooth settings</string>
+    <string name="cd_trackpad">Bluetooth mouse touch trackpad</string>
+    <string name="cd_status_indicator">Connection status indicator</string>
+
+    <string name="trackpad_hint_idle">Connect to a PC or Android device to start</string>
+    <string name="trackpad_hint_gestures">Glide to move · Tap to click · 2-finger scroll &amp; right-click</string>
+    <string name="trackpad_hint_drag">Drag active</string>
+
+    <string name="btn_left_click">Left Click</string>
+    <string name="btn_right_click">Right Click</string>
+
+    <string name="sheet_title_hosts">Choose a host device</string>
+    <string name="sheet_subtitle_hosts">Tap any paired PC or Android device to connect over Bluetooth HID</string>
+    <string name="sheet_empty_title">No paired devices found</string>
+    <string name="sheet_empty_body">Pair your phone with a PC, Mac, Linux machine, or another Android device first, or make this phone discoverable so the host can pair with it.</string>
+    <string name="badge_last_used">Last used</string>
+</resources>
