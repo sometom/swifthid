@@ -335,7 +335,7 @@ class BluetoothHidMouseController(
                             if (wasConnectingThisHost) {
                                 publishState(
                                     ConnectionState.Error(
-                                        message = "Could not open HID link with ${safeDeviceName(device)}. On Windows 11, set Bluetooth discovery to Advanced, forget on both PC & Phone, open Bluetooth settings below, then pair & click Connect from Windows.",
+                                        message = "Could not open HID link with ${safeDeviceName(device)}. On Windows 11, set Bluetooth discovery to Advanced, forget on both PC & Phone, keep SwiftHID open, then pair & click Connect from Windows.",
                                         bondedHosts = loadBondedHosts()
                                     )
                                 )
@@ -483,7 +483,7 @@ class BluetoothHidMouseController(
         if (targetType == BluetoothDevice.DEVICE_TYPE_LE) {
             publishState(
                 ConnectionState.Error(
-                    message = "${safeDeviceName(target)} is paired over Bluetooth LE only. Forget it on both PC & Phone, set Windows 11 discovery to Advanced, open Bluetooth settings below, and pair from Windows.",
+                    message = "${safeDeviceName(target)} is paired over Bluetooth LE only. Forget it on both PC & Phone, set Windows 11 discovery to Advanced, keep SwiftHID open, and pair from Windows Bluetooth Settings.",
                     bondedHosts = loadBondedHosts()
                 )
             )
@@ -526,7 +526,7 @@ class BluetoothHidMouseController(
             pendingConnectAddress = null
             publishState(
                 ConnectionState.Error(
-                    message = "Unable to connect to ${safeDeviceName(target)}. Forget & re-pair from Windows while Bluetooth settings are open, or click Connect on Windows.",
+                    message = "Unable to connect to ${safeDeviceName(target)}. Forget & re-pair from Windows while SwiftHID is open, or click Connect on Windows.",
                     bondedHosts = loadBondedHosts()
                 )
             )

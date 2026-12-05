@@ -47,7 +47,19 @@ class ExampleRobolectricTest {
                 activity.resources.getIdentifier("btnDiscoverable", "id", activity.packageName)
             )
         )
-        assertNotNull(activity.findViewById<Button>(R.id.btnBluetoothSettings))
+        assertNull(
+            activity.findViewById<View>(
+                activity.resources.getIdentifier("btnBluetoothSettings", "id", activity.packageName)
+            )
+        )
+        assertNull(
+            activity.findViewById<View>(
+                activity.resources.getIdentifier("connectStatusCard", "id", activity.packageName)
+            )
+        )
+        assertNotNull(activity.findViewById<View>(R.id.windowsTipCard))
+        assertNotNull(activity.findViewById<View>(R.id.connectHostsScroll))
+
         val headerBar = activity.findViewById<android.view.ViewGroup>(R.id.mouseHeaderBar)
         assertNotNull(headerBar)
         assertEquals(2, headerBar.childCount)
@@ -67,6 +79,24 @@ class ExampleRobolectricTest {
         val rightClick = activity.findViewById<Button>(R.id.btnRightClick)
         assertNotNull(rightClick)
         assertEquals("", rightClick.text.toString())
+    }
+
+    @Test
+    fun `main activity exits when bluetooth is turned off`() {
+        val app = ApplicationProvider.getApplicationContext<SwiftHidApplication>()
+        shadowOf(app).grantPermissions(android.Manifest.permission.BLUETOOTH_CONNECT)
+        shadowOf(app.packageManager).setSystemFeature(
+            android.content.pm.PackageManager.FEATURE_BLUETOOTH,
+            true
+        )
+        val btManager = app.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager
+        val adapter = btManager.adapter
+        assertNotNull(adapter)
+        shadowOf(adapter).setEnabled(false)
+
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        assertTrue(activity.isFinishing)
     }
 
     @Test

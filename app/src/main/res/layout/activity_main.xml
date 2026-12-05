@@ -19,79 +19,17 @@
         android:paddingTop="14dp"
         android:paddingBottom="16dp">
 
-        <LinearLayout
-            android:id="@+id/connectStatusCard"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_card_high"
-            android:gravity="center_vertical"
-            android:minHeight="76dp"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="14dp">
-
-            <ImageView
-                android:id="@+id/connectStatusDot"
-                android:layout_width="10dp"
-                android:layout_height="10dp"
-                android:contentDescription="@string/cd_status_indicator"
-                android:src="@drawable/bg_status_dot" />
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/connectStatusTitle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="@string/status_ready"
-                    android:textAppearance="@style/TextAppearance.SwiftHid.Title"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="18sp" />
-
-                <TextView
-                    android:id="@+id/connectStatusSubtitle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="@string/subtitle_ready_hosts"
-                    android:textAppearance="@style/TextAppearance.SwiftHid.BodySmall"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
-            </LinearLayout>
-
-            <Button
-                android:id="@+id/btnConnectAction"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:background="@drawable/bg_button_primary_tonal"
-                android:minHeight="48dp"
-                android:paddingHorizontal="16dp"
-                android:stateListAnimator="@null"
-                android:text="@string/action_grant_permission"
-                android:textAppearance="@style/TextAppearance.SwiftHid.Button"
-                android:textColor="?attr/colorOnSecondaryContainer"
-                android:visibility="gone" />
-        </LinearLayout>
-
         <FrameLayout
             android:id="@+id/windowsTipCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
             android:background="@drawable/bg_card_outlined">
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:paddingHorizontal="14dp"
-                android:paddingVertical="10dp"
+                android:paddingVertical="12dp"
                 android:text="@string/windows_pair_tip"
                 android:textAppearance="@style/TextAppearance.SwiftHid.BodySmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
@@ -107,12 +45,24 @@
             android:textAppearance="@style/TextAppearance.SwiftHid.Label"
             android:textColor="?attr/colorOnSurfaceVariant" />
 
+        <TextView
+            android:id="@+id/connectInlineStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_card_outlined"
+            android:minHeight="48dp"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="12dp"
+            android:textAppearance="@style/TextAppearance.SwiftHid.BodySmall"
+            android:textColor="?attr/colorOnSurface"
+            android:visibility="gone" />
+
         <ScrollView
             android:id="@+id/connectHostsScroll"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_marginTop="8dp"
-            android:layout_marginBottom="12dp"
             android:layout_weight="1"
             android:clipToPadding="false">
 
@@ -162,29 +112,6 @@
                 </LinearLayout>
             </FrameLayout>
         </ScrollView>
-
-        <LinearLayout
-            android:id="@+id/connectBottomActions"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/btnBluetoothSettings"
-                android:layout_width="match_parent"
-                android:layout_height="56dp"
-                android:background="@drawable/bg_button_primary_tonal"
-                android:contentDescription="@string/cd_bt_settings"
-                android:drawableStart="@drawable/ic_settings"
-                android:drawablePadding="8dp"
-                android:drawableTint="?attr/colorOnSecondaryContainer"
-                android:gravity="center"
-                android:paddingHorizontal="16dp"
-                android:stateListAnimator="@null"
-                android:text="@string/action_open_bt_settings"
-                android:textAppearance="@style/TextAppearance.SwiftHid.Button"
-                android:textColor="?attr/colorOnSecondaryContainer" />
-        </LinearLayout>
     </LinearLayout>
 
     <!-- SCREEN 2: ACTIVE MOUSE SCREEN -->

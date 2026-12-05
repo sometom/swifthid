@@ -6,10 +6,8 @@ Design Goals:
 
 Two-Screen Flow:
 1. Connect Screen (shown at launch and whenever disconnected):
-   - Displays a status card with a colored status dot, current Bluetooth/permission status, and an action button when permission or Bluetooth activation is needed.
-   - Displays a short pairing tip for Windows users (using Advanced Bluetooth discovery on Windows 11, forgetting old pairings on both sides, and pairing from Windows while phone Bluetooth settings are open).
-   - Lists paired devices with device-type icons and a "Last used" badge sorted first for one-tap connection.
-   - Includes a single bottom button to open system Bluetooth settings.
+   - If Bluetooth is turned off, show a brief message and exit the app immediately.
+   - Keep this screen minimal: show only the short pairing guide for Windows users (using Advanced Bluetooth discovery on Windows 11, forgetting old pairings on both sides, keeping the app open, and pairing from Windows Bluetooth Settings) and the list of paired devices to connect to (with device-type icons and a "Last used" badge sorted first).
 
 2. Mouse Control Screen (opens automatically when connected; pressing Back disconnects and closing the app disconnects):
    - Top status bar: displays only a status dot and the connected device's name (no extra text and no interactive media controls).

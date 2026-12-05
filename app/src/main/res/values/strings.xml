@@ -1,29 +1,13 @@
 <resources>
     <string name="app_name">SwiftHID</string>
 
-    <string name="status_connecting">Connecting to %1$s…</string>
-    <string name="status_ready">Ready to connect</string>
-    <string name="status_bt_off">Bluetooth is off</string>
-    <string name="status_permission_needed">Bluetooth permission needed</string>
-    <string name="status_unsupported">HID unsupported</string>
-    <string name="status_error">Connection issue</string>
+    <string name="status_connecting">Connecting to %1$s… Tap to cancel</string>
+    <string name="status_permission_needed">Bluetooth permission required. Tap to allow.</string>
+    <string name="toast_bt_off_exit">Turn on Bluetooth to use SwiftHID.</string>
 
-    <string name="subtitle_connecting">Completing Bluetooth HID handshake…</string>
-    <string name="subtitle_ready_hosts">Tap any paired device below to connect</string>
-    <string name="subtitle_ready_no_hosts">Pair a PC or Android host to begin</string>
-    <string name="subtitle_bt_off">Turn on Bluetooth to connect over HID</string>
-    <string name="subtitle_permission_needed">Allow Nearby devices to use Bluetooth HID</string>
+    <string name="windows_pair_tip">Windows 11/10: set Bluetooth devices discovery to Advanced, remove old pairings on both PC &amp; Phone, keep SwiftHID open, and pair from Windows Bluetooth Settings.</string>
+    <string name="section_paired_devices">Connect to device</string>
 
-    <string name="windows_pair_tip">Windows 11/10: set Bluetooth devices discovery to Advanced, forget old pairings on both PC &amp; Phone, open Bluetooth settings below, then add &amp; connect from Windows.</string>
-    <string name="section_paired_devices">Paired devices</string>
-
-    <string name="action_connect">Connect</string>
-    <string name="action_cancel">Cancel</string>
-    <string name="action_enable_bt">Turn On</string>
-    <string name="action_grant_permission">Allow</string>
-    <string name="action_open_bt_settings">Bluetooth</string>
-
-    <string name="cd_bt_settings">Open system Bluetooth settings</string>
     <string name="cd_trackpad">Bluetooth mouse touch trackpad</string>
     <string name="cd_status_indicator">Connection status indicator</string>
     <string name="cd_scroll_up">Scroll up</string>
@@ -32,7 +16,7 @@
     <string name="cd_scroll_right">Scroll right</string>
     <string name="cd_right_click">Right click or double tap to play or pause</string>
 
-    <string name="sheet_empty_title">No Classic HID hosts found</string>
-    <string name="sheet_empty_body">On Windows 11 set Bluetooth discovery to Advanced, open Bluetooth settings below, and add this phone from Windows.</string>
+    <string name="sheet_empty_title">No paired devices found</string>
+    <string name="sheet_empty_body">Pair your Windows PC or Android host from system Bluetooth Settings while SwiftHID is open.</string>
     <string name="badge_last_used">Last used</string>
 </resources>

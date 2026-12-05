@@ -12,7 +12,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -49,16 +48,14 @@ class MainActivity : Activity() {
     private var rightPendingSingleTap = false
     private var rightHandledDoubleTap = false
 
+    private var exitingForBluetoothOff = false
+
     private lateinit var screenFlipper: ViewFlipper
     private lateinit var connectScreenRoot: View
     private lateinit var mouseScreenRoot: View
-    private lateinit var connectStatusDot: ImageView
-    private lateinit var connectStatusTitle: TextView
-    private lateinit var connectStatusSubtitle: TextView
-    private lateinit var btnConnectAction: Button
+    private lateinit var connectInlineStatus: TextView
     private lateinit var connectHostsContainer: LinearLayout
     private lateinit var connectEmptyContainer: View
-    private lateinit var btnBluetoothSettings: Button
 
     private lateinit var mouseStatusDot: ImageView
     private lateinit var mouseConnectedHostTitle: TextView
@@ -148,15 +145,6 @@ class MainActivity : Activity() {
         }
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        @Suppress("DEPRECATION")
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_ENABLE_BT) {
-            appSession.refreshBluetoothState()
-        }
-    }
-
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (appSession.connectionState is ConnectionState.Connected) {
             when (keyCode) {
@@ -197,13 +185,9 @@ class MainActivity : Activity() {
         screenFlipper = findViewById(R.id.screenFlipper)
         connectScreenRoot = findViewById(R.id.connectScreenRoot)
         mouseScreenRoot = findViewById(R.id.mouseScreenRoot)
-        connectStatusDot = findViewById(R.id.connectStatusDot)
-        connectStatusTitle = findViewById(R.id.connectStatusTitle)
-        connectStatusSubtitle = findViewById(R.id.connectStatusSubtitle)
-        btnConnectAction = findViewById(R.id.btnConnectAction)
+        connectInlineStatus = findViewById(R.id.connectInlineStatus)
         connectHostsContainer = findViewById(R.id.connectHostsContainer)
         connectEmptyContainer = findViewById(R.id.connectEmptyContainer)
-        btnBluetoothSettings = findViewById(R.id.btnBluetoothSettings)
 
         mouseStatusDot = findViewById(R.id.mouseStatusDot)
         mouseConnectedHostTitle = findViewById(R.id.mouseConnectedHostTitle)
@@ -311,12 +295,12 @@ class MainActivity : Activity() {
     }
 
     private fun setupConnectScreen() {
-        btnConnectAction.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            handleConnectScreenAction()
-        }
-        btnBluetoothSettings.setOnClickListener {
-            openSystemBluetoothSettings()
+        connectInlineStatus.setOnClickListener {
+            when (appSession.connectionState) {
+                ConnectionState.PermissionRequired -> requestBluetoothPermissions()
+                is ConnectionState.Connecting -> appSession.disconnect()
+                else -> Unit
+            }
         }
     }
 
@@ -485,8 +469,16 @@ class MainActivity : Activity() {
 
     private fun renderState(state: ConnectionState) {
         val activeColor = ThemeColors.resolveColor(this, R.attr.colorPrimary, 0xFF67D4F5.toInt())
-        val idleDotColor = ThemeColors.resolveColor(this, R.attr.colorOutline, 0xFF88919C.toInt())
-        val errorDotColor = ThemeColors.resolveColor(this, R.attr.colorError, 0xFFCF6679.toInt())
+
+        if (state is ConnectionState.BluetoothDisabled) {
+            if (!exitingForBluetoothOff) {
+                exitingForBluetoothOff = true
+                Toast.makeText(this, R.string.toast_bt_off_exit, Toast.LENGTH_SHORT).show()
+                finish()
+            }
+            return
+        }
+        exitingForBluetoothOff = false
 
         val isConnected = state is ConnectionState.Connected
         val isActiveOrConnecting = isConnected || state is ConnectionState.Connecting
@@ -506,49 +498,31 @@ class MainActivity : Activity() {
 
         when (state) {
             is ConnectionState.Unsupported -> {
-                connectStatusDot.imageTintList = ColorStateList.valueOf(errorDotColor)
-                connectStatusTitle.text = getString(R.string.status_unsupported)
-                connectStatusSubtitle.text = state.reason
-                btnConnectAction.visibility = View.GONE
+                connectInlineStatus.visibility = View.VISIBLE
+                connectInlineStatus.isClickable = false
+                connectInlineStatus.text = state.reason
                 renderBondedHosts(emptyList(), enabled = false)
             }
 
             ConnectionState.PermissionRequired -> {
-                connectStatusDot.imageTintList = ColorStateList.valueOf(idleDotColor)
-                connectStatusTitle.text = getString(R.string.status_permission_needed)
-                connectStatusSubtitle.text = getString(R.string.subtitle_permission_needed)
-                btnConnectAction.visibility = View.VISIBLE
-                btnConnectAction.text = getString(R.string.action_grant_permission)
+                connectInlineStatus.visibility = View.VISIBLE
+                connectInlineStatus.isClickable = true
+                connectInlineStatus.text = getString(R.string.status_permission_needed)
                 renderBondedHosts(emptyList(), enabled = false)
             }
 
-            ConnectionState.BluetoothDisabled -> {
-                connectStatusDot.imageTintList = ColorStateList.valueOf(idleDotColor)
-                connectStatusTitle.text = getString(R.string.status_bt_off)
-                connectStatusSubtitle.text = getString(R.string.subtitle_bt_off)
-                btnConnectAction.visibility = View.VISIBLE
-                btnConnectAction.text = getString(R.string.action_enable_bt)
-                renderBondedHosts(emptyList(), enabled = false)
-            }
+            ConnectionState.BluetoothDisabled -> Unit
 
             is ConnectionState.ReadyDisconnected -> {
-                connectStatusDot.imageTintList = ColorStateList.valueOf(idleDotColor)
-                connectStatusTitle.text = getString(R.string.status_ready)
-                connectStatusSubtitle.text = if (state.bondedHosts.isEmpty()) {
-                    getString(R.string.subtitle_ready_no_hosts)
-                } else {
-                    getString(R.string.subtitle_ready_hosts)
-                }
-                btnConnectAction.visibility = View.GONE
+                connectInlineStatus.visibility = View.GONE
+                connectInlineStatus.isClickable = false
                 renderBondedHosts(state.bondedHosts, enabled = true)
             }
 
             is ConnectionState.Connecting -> {
-                connectStatusDot.imageTintList = ColorStateList.valueOf(activeColor)
-                connectStatusTitle.text = getString(R.string.status_connecting, state.hostName)
-                connectStatusSubtitle.text = getString(R.string.subtitle_connecting)
-                btnConnectAction.visibility = View.VISIBLE
-                btnConnectAction.text = getString(R.string.action_cancel)
+                connectInlineStatus.visibility = View.VISIBLE
+                connectInlineStatus.isClickable = true
+                connectInlineStatus.text = getString(R.string.status_connecting, state.hostName)
                 renderBondedHosts(appSession.getBondedHosts(), enabled = false)
             }
 
@@ -558,10 +532,9 @@ class MainActivity : Activity() {
             }
 
             is ConnectionState.Error -> {
-                connectStatusDot.imageTintList = ColorStateList.valueOf(errorDotColor)
-                connectStatusTitle.text = getString(R.string.status_error)
-                connectStatusSubtitle.text = state.message
-                btnConnectAction.visibility = View.GONE
+                connectInlineStatus.visibility = View.VISIBLE
+                connectInlineStatus.isClickable = false
+                connectInlineStatus.text = state.message
                 renderBondedHosts(state.bondedHosts, enabled = true)
             }
         }
@@ -601,18 +574,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun handleConnectScreenAction() {
-        when (val state = appSession.connectionState) {
-            is ConnectionState.Unsupported -> {
-                Toast.makeText(this, state.reason, Toast.LENGTH_SHORT).show()
-            }
-            ConnectionState.PermissionRequired -> requestBluetoothPermissions()
-            ConnectionState.BluetoothDisabled -> promptEnableBluetooth()
-            is ConnectionState.Connecting -> appSession.disconnect()
-            else -> appSession.refreshBluetoothState()
-        }
-    }
-
     private fun requestBluetoothPermissions() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             requestPermissions(
@@ -622,24 +583,10 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun promptEnableBluetooth() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !appSession.hasConnectPermission()) {
-            requestBluetoothPermissions()
-            return
-        }
-        @Suppress("DEPRECATION")
-        startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQ_ENABLE_BT)
-    }
-
-    private fun openSystemBluetoothSettings() {
-        startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-    }
-
     private companion object {
         const val SCREEN_CONNECT = 0
         const val SCREEN_MOUSE = 1
         const val REQ_BLUETOOTH_PERMS = 101
-        const val REQ_ENABLE_BT = 102
         const val SCROLL_REPEAT_DELAY_MS = 210L
         const val SCROLL_REPEAT_INTERVAL_MS = 55L
         const val RIGHT_HOLD_DELAY_MS = 220L
