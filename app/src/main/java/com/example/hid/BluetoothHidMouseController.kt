@@ -131,12 +131,57 @@ class BluetoothHidMouseController(
             return
         }
 
-        if (hidDevice == null) {
+        val deviceProxy = hidDevice
+        if (deviceProxy == null) {
             acquireHidProfileProxy(adapter)
-        } else if (!isAppRegistered) {
+            return
+        }
+        if (!isAppRegistered) {
             registerHidApp()
-        } else if (connectedDevice == null &&
-            currentState !is ConnectionState.Connecting &&
+            return
+        }
+
+        val currentConnected = connectedDevice
+        if (currentConnected != null) {
+            val linkState = try {
+                deviceProxy.getConnectionState(currentConnected)
+            } catch (_: SecurityException) {
+                BluetoothProfile.STATE_CONNECTED
+            }
+            if (linkState == BluetoothProfile.STATE_CONNECTED) {
+                if (currentState !is ConnectionState.Connected) {
+                    publishState(
+                        ConnectionState.Connected(
+                            safeDeviceName(currentConnected),
+                            currentConnected.address
+                        )
+                    )
+                }
+                return
+            } else {
+                connectedDevice = null
+                currentButtons = 0
+                currentConsumerKeys = 0
+                isBootProtocol = false
+                accumulator.reset()
+            }
+        }
+
+        val activeDevice = try {
+            deviceProxy.connectedDevices.firstOrNull()
+        } catch (_: SecurityException) {
+            null
+        }
+        if (activeDevice != null) {
+            connectedDevice = activeDevice
+            pendingConnectAddress = null
+            isBootProtocol = false
+            currentButtons = 0
+            currentConsumerKeys = 0
+            accumulator.reset()
+            onHostConnectedCallback(activeDevice.address)
+            publishState(ConnectionState.Connected(safeDeviceName(activeDevice), activeDevice.address))
+        } else if (currentState !is ConnectionState.Connecting &&
             currentState !is ConnectionState.Error
         ) {
             publishReadyState()
@@ -294,7 +339,7 @@ class BluetoothHidMouseController(
                             if (wasConnectingThisHost) {
                                 publishState(
                                     ConnectionState.Error(
-                                        message = "Could not open HID link with ${safeDeviceName(device)}. On Windows, forget/remove the pairing on both PC and Phone, tap Discoverable (120s), then add this phone from Windows Bluetooth Settings.",
+                                        message = "Could not open HID link with ${safeDeviceName(device)}. On Windows 11, set Bluetooth devices discovery to Advanced, forget on both PC & Phone, tap Discoverable (120s), then pair & connect from Windows Bluetooth Settings.",
                                         bondedHosts = loadBondedHosts()
                                     )
                                 )
@@ -433,6 +478,21 @@ class BluetoothHidMouseController(
             return
         } ?: return
 
+        val targetType = try {
+            target.type
+        } catch (_: SecurityException) {
+            BluetoothDevice.DEVICE_TYPE_UNKNOWN
+        }
+        if (targetType == BluetoothDevice.DEVICE_TYPE_LE) {
+            publishState(
+                ConnectionState.Error(
+                    message = "${safeDeviceName(target)} is paired over Bluetooth LE only. Forget it on both PC & Phone, set Windows 11 discovery to Advanced, tap Discoverable (120s), and pair from Windows.",
+                    bondedHosts = loadBondedHosts()
+                )
+            )
+            return
+        }
+
         val existingState = try {
             deviceProxy.getConnectionState(target)
         } catch (_: SecurityException) {
@@ -469,7 +529,7 @@ class BluetoothHidMouseController(
             pendingConnectAddress = null
             publishState(
                 ConnectionState.Error(
-                    message = "Unable to connect to ${safeDeviceName(target)}. Make sure Bluetooth is open on the host.",
+                    message = "Unable to connect to ${safeDeviceName(target)}. Forget/re-pair while SwiftHID is Discoverable, or click Connect on Windows.",
                     bondedHosts = loadBondedHosts()
                 )
             )
@@ -546,6 +606,14 @@ class BluetoothHidMouseController(
         }
         if (nextMask == currentConsumerKeys) return
         currentConsumerKeys = nextMask
+        sendConsumerRawReport()
+    }
+
+    fun clickConsumerKey(keyMask: Int) {
+        val prev = currentConsumerKeys
+        currentConsumerKeys = prev or keyMask
+        sendConsumerRawReport()
+        currentConsumerKeys = prev and keyMask.inv()
         sendConsumerRawReport()
     }
 
@@ -641,18 +709,27 @@ class BluetoothHidMouseController(
             emptySet()
         }
 
-        return devices.map { device ->
-            BondedHost(
-                name = safeDeviceName(device),
-                address = device.address,
-                category = classifyDevice(device),
-                isLastConnected = device.address == lastAddress
+        return devices
+            .filter { device ->
+                val type = try {
+                    device.type
+                } catch (_: SecurityException) {
+                    BluetoothDevice.DEVICE_TYPE_UNKNOWN
+                }
+                type != BluetoothDevice.DEVICE_TYPE_LE
+            }
+            .map { device ->
+                BondedHost(
+                    name = safeDeviceName(device),
+                    address = device.address,
+                    category = classifyDevice(device),
+                    isLastConnected = device.address == lastAddress
+                )
+            }.sortedWith(
+                compareByDescending<BondedHost> { it.isLastConnected }
+                    .thenBy { it.category.ordinal }
+                    .thenBy { it.name.lowercase() }
             )
-        }.sortedWith(
-            compareByDescending<BondedHost> { it.isLastConnected }
-                .thenBy { it.category.ordinal }
-                .thenBy { it.name.lowercase() }
-        )
     }
 
     private fun publishReadyState() {

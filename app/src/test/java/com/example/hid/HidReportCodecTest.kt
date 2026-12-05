@@ -39,7 +39,7 @@ class HidReportCodecTest {
     }
 
     @Test
-    fun `encodeConsumerReport encodes volume up and down bits`() {
+    fun `encodeConsumerReport encodes volume up, volume down, and play pause bits`() {
         assertArrayEquals(
             byteArrayOf(0x01),
             HidReportAccumulator.encodeConsumerReport(HidMouseDescriptor.CONSUMER_VOLUME_UP)
@@ -47,6 +47,14 @@ class HidReportCodecTest {
         assertArrayEquals(
             byteArrayOf(0x02),
             HidReportAccumulator.encodeConsumerReport(HidMouseDescriptor.CONSUMER_VOLUME_DOWN)
+        )
+        assertArrayEquals(
+            byteArrayOf(0x04),
+            HidReportAccumulator.encodeConsumerReport(HidMouseDescriptor.CONSUMER_PLAY_PAUSE)
+        )
+        assertArrayEquals(
+            byteArrayOf(0x07),
+            HidReportAccumulator.encodeConsumerReport(0xFF)
         )
         assertArrayEquals(
             byteArrayOf(0x00),

@@ -20,6 +20,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -42,6 +43,11 @@ class MainActivity : Activity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var scrollRepeatRunnable: Runnable? = null
+    private var rightHoldRunnable: Runnable? = null
+    private var rightSingleTapRunnable: Runnable? = null
+    private var rightButtonHeld = false
+    private var rightPendingSingleTap = false
+    private var rightHandledDoubleTap = false
 
     private lateinit var screenFlipper: ViewFlipper
     private lateinit var connectScreenRoot: View
@@ -85,6 +91,7 @@ class MainActivity : Activity() {
         applyEdgeToEdgeInsets()
         setupConnectScreen()
         setupMouseScreen()
+        syncLockScreenVisibility(appSession.connectionState is ConnectionState.Connected)
 
         if (!appSession.hasConnectPermission() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             requestBluetoothPermissions()
@@ -93,17 +100,20 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        syncLockScreenVisibility(appSession.connectionState is ConnectionState.Connected)
         appSession.setStateListener { renderState(it) }
     }
 
     override fun onResume() {
         super.onResume()
         appSession.refreshBluetoothState()
+        syncLockScreenVisibility(appSession.connectionState is ConnectionState.Connected)
     }
 
     override fun onPause() {
         super.onPause()
         stopScrollRepeat()
+        resetRightClickGestureState()
         appSession.releaseHeldInputs()
     }
 
@@ -113,9 +123,9 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        setShowWhenLocked(false)
         unregisterPredictiveBackIfNeeded()
         if (isFinishing && !isChangingConfigurations) {
+            syncLockScreenVisibility(false)
             appSession.disconnect()
         }
         super.onDestroy()
@@ -330,9 +340,7 @@ class MainActivity : Activity() {
             }
         }
 
-        setupHoldButton(btnRightClick) { pressed ->
-            appSession.onRightButtonChanged(pressed)
-        }
+        setupRightClickButton(btnRightClick)
 
         setupScrollButton(btnScrollUp, dWheel = 1f, dPan = 0f)
         setupScrollButton(btnScrollDown, dWheel = -1f, dPan = 0f)
@@ -340,30 +348,100 @@ class MainActivity : Activity() {
         setupScrollButton(btnScrollRight, dWheel = 0f, dPan = 1f)
     }
 
+    private fun syncLockScreenVisibility(showWhenLocked: Boolean) {
+        setShowWhenLocked(showWhenLocked)
+        @Suppress("DEPRECATION")
+        if (showWhenLocked) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
-    private fun setupHoldButton(button: View, onStateChanged: (Boolean) -> Unit) {
+    private fun setupRightClickButton(button: View) {
         button.setOnTouchListener { view, event ->
             if (!view.isEnabled) return@setOnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     view.isPressed = true
                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    onStateChanged(true)
+                    rightHoldRunnable?.let { mainHandler.removeCallbacks(it) }
+                    rightHoldRunnable = null
+
+                    if (rightPendingSingleTap) {
+                        rightSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
+                        rightSingleTapRunnable = null
+                        rightPendingSingleTap = false
+                        rightHandledDoubleTap = true
+                        rightButtonHeld = false
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        appSession.onMediaPlayPause()
+                        return@setOnTouchListener true
+                    }
+
+                    rightHandledDoubleTap = false
+                    rightButtonHeld = false
+                    val holdRunnable = Runnable {
+                        rightHoldRunnable = null
+                        if (!rightHandledDoubleTap && !rightButtonHeld) {
+                            rightButtonHeld = true
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            appSession.onRightButtonChanged(true)
+                        }
+                    }
+                    rightHoldRunnable = holdRunnable
+                    mainHandler.postDelayed(holdRunnable, RIGHT_HOLD_DELAY_MS)
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     view.isPressed = false
-                    onStateChanged(false)
+                    rightHoldRunnable?.let { mainHandler.removeCallbacks(it) }
+                    rightHoldRunnable = null
+
+                    when {
+                        rightHandledDoubleTap -> {
+                            rightHandledDoubleTap = false
+                        }
+                        rightButtonHeld -> {
+                            rightButtonHeld = false
+                            appSession.onRightButtonChanged(false)
+                        }
+                        else -> {
+                            rightPendingSingleTap = true
+                            rightSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
+                            val singleTapRunnable = Runnable {
+                                rightSingleTapRunnable = null
+                                rightPendingSingleTap = false
+                                appSession.onSecondaryTap()
+                            }
+                            rightSingleTapRunnable = singleTapRunnable
+                            mainHandler.postDelayed(singleTapRunnable, RIGHT_DOUBLE_TAP_WINDOW_MS)
+                        }
+                    }
                     view.performClick()
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
-                    view.isPressed = false
-                    onStateChanged(false)
+                    resetRightClickGestureState()
                     true
                 }
                 else -> false
             }
+        }
+    }
+
+    private fun resetRightClickGestureState() {
+        btnRightClick.isPressed = false
+        rightHoldRunnable?.let { mainHandler.removeCallbacks(it) }
+        rightHoldRunnable = null
+        rightSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
+        rightSingleTapRunnable = null
+        rightPendingSingleTap = false
+        rightHandledDoubleTap = false
+        if (rightButtonHeld) {
+            rightButtonHeld = false
+            appSession.onRightButtonChanged(false)
         }
     }
 
@@ -426,11 +504,12 @@ class MainActivity : Activity() {
 
         if (!isConnected) {
             stopScrollRepeat()
+            resetRightClickGestureState()
             dragIndicatorChip.visibility = View.GONE
         }
 
         trackpadView.isInputActive = isConnected
-        setShowWhenLocked(isConnected)
+        syncLockScreenVisibility(isConnected)
         syncPredictiveBackCallback(isActiveOrConnecting)
 
         when (state) {
@@ -593,5 +672,7 @@ class MainActivity : Activity() {
         const val REQ_DISCOVERABLE = 103
         const val SCROLL_REPEAT_DELAY_MS = 210L
         const val SCROLL_REPEAT_INTERVAL_MS = 55L
+        const val RIGHT_HOLD_DELAY_MS = 220L
+        const val RIGHT_DOUBLE_TAP_WINDOW_MS = 240L
     }
 }

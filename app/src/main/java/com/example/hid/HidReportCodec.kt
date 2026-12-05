@@ -64,7 +64,7 @@ class HidReportAccumulator {
         }
 
         fun encodeConsumerReport(consumerMask: Int): ByteArray {
-            return byteArrayOf((consumerMask and 0x03).toByte())
+            return byteArrayOf((consumerMask and 0x07).toByte())
         }
 
         /**

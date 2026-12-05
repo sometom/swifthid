@@ -7,6 +7,8 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.HapticFeedbackConstants
@@ -19,7 +21,7 @@ import kotlin.math.hypot
  * Low-latency custom View trackpad supporting:
  * - Single-finger cursor movement with speed-adaptive acceleration
  * - Single tap -> left click
- * - Double-tap-and-hold -> left button drag lock
+ * - Long-press-and-hold -> left button drag lock
  * - Two-finger vertical swipe -> HID mouse wheel scroll
  * - Two-finger tap -> right click
  */
@@ -40,9 +42,12 @@ class TrackpadView @JvmOverloads constructor(
         set(value) {
             if (field != value) {
                 field = value
-                if (!value && isDragLocked) {
-                    isDragLocked = false
-                    onDragStateChanged?.invoke(false)
+                if (!value) {
+                    gestureHandler.removeCallbacks(longPressRunnable)
+                    if (isDragLocked) {
+                        isDragLocked = false
+                        onDragStateChanged?.invoke(false)
+                    }
                 }
                 invalidate()
             }
@@ -51,7 +56,7 @@ class TrackpadView @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val tapTimeoutMs = ViewConfiguration.getTapTimeout().toLong().coerceAtLeast(180L)
-    private val doubleTapTimeoutMs = ViewConfiguration.getDoubleTapTimeout().toLong()
+    private val longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong().coerceIn(300L, 400L)
 
     private val cornerRadius = 24f * density
     private val dotSpacing = 22f * density
@@ -87,11 +92,24 @@ class TrackpadView @JvmOverloads constructor(
     private var movedBeyondSlop = false
     private var isScrolling = false
     private var lastScrollAvgY = 0f
-    private var lastTapUpTimeMs = 0L
-    private var lastTapUpX = 0f
-    private var lastTapUpY = 0f
+    private val gestureHandler = Handler(Looper.getMainLooper())
     private var isDragLocked = false
     private var lastEventTimeMs = 0L
+
+    private val longPressRunnable = Runnable {
+        if (isInputActive &&
+            primaryPointerId != MotionEvent.INVALID_POINTER_ID &&
+            !movedBeyondSlop &&
+            !isScrolling &&
+            maxPointersDuringGesture == 1 &&
+            !isDragLocked
+        ) {
+            isDragLocked = true
+            onDragStateChanged?.invoke(true)
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            invalidate()
+        }
+    }
 
     // Visual ripple state
     private data class TouchSpot(val x: Float, val y: Float)
@@ -105,6 +123,11 @@ class TrackpadView @JvmOverloads constructor(
         isClickable = true
         isFocusable = true
         refreshThemeColors()
+    }
+
+    override fun onDetachedFromWindow() {
+        gestureHandler.removeCallbacks(longPressRunnable)
+        super.onDetachedFromWindow()
     }
 
     fun refreshThemeColors() {
@@ -211,6 +234,7 @@ class TrackpadView @JvmOverloads constructor(
         val now = event.eventTime
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                gestureHandler.removeCallbacks(longPressRunnable)
                 if (!isInputActive) {
                     triggerRipple(event.x, event.y)
                     return true
@@ -225,19 +249,12 @@ class TrackpadView @JvmOverloads constructor(
                 maxPointersDuringGesture = 1
                 movedBeyondSlop = false
                 isScrolling = false
-
-                // Double-tap-and-hold starts drag lock
-                val withinDoubleTapTime = (now - lastTapUpTimeMs) <= doubleTapTimeoutMs
-                val withinDoubleTapSlop = hypot(event.x - lastTapUpX, event.y - lastTapUpY) <= touchSlop * 2.8f
-                if (withinDoubleTapTime && withinDoubleTapSlop) {
-                    isDragLocked = true
-                    onDragStateChanged?.invoke(true)
-                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                }
+                gestureHandler.postDelayed(longPressRunnable, longPressTimeoutMs)
                 invalidate()
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
+                gestureHandler.removeCallbacks(longPressRunnable)
                 maxPointersDuringGesture = maxOf(maxPointersDuringGesture, event.pointerCount)
                 if (isInputActive && event.pointerCount == 2) {
                     isScrolling = true
@@ -273,6 +290,7 @@ class TrackpadView @JvmOverloads constructor(
 
                         if (!movedBeyondSlop && hypot(x - downX, y - downY) > touchSlop) {
                             movedBeyondSlop = true
+                            gestureHandler.removeCallbacks(longPressRunnable)
                         }
 
                         val dtMs = (now - lastEventTimeMs).coerceIn(1L, 50L)
@@ -313,6 +331,7 @@ class TrackpadView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_UP -> {
+                gestureHandler.removeCallbacks(longPressRunnable)
                 activeSpots.clear()
                 if (!isInputActive) {
                     if (hypot(event.x - downX, event.y - downY) <= touchSlop * 2f) {
@@ -333,9 +352,6 @@ class TrackpadView @JvmOverloads constructor(
                     triggerRipple(event.x, event.y)
                     performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     onPrimaryTap?.invoke()
-                    lastTapUpTimeMs = now
-                    lastTapUpX = event.x
-                    lastTapUpY = event.y
                 }
 
                 primaryPointerId = MotionEvent.INVALID_POINTER_ID
@@ -345,6 +361,7 @@ class TrackpadView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_CANCEL -> {
+                gestureHandler.removeCallbacks(longPressRunnable)
                 activeSpots.clear()
                 if (isDragLocked) {
                     isDragLocked = false

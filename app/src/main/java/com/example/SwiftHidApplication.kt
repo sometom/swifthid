@@ -66,6 +66,9 @@ class SwiftHidApplication : Application() {
     fun onVolumeDownChanged(pressed: Boolean) =
         hidController.setConsumerKeyPressed(HidMouseDescriptor.CONSUMER_VOLUME_DOWN, pressed)
 
+    fun onMediaPlayPause() =
+        hidController.clickConsumerKey(HidMouseDescriptor.CONSUMER_PLAY_PAUSE)
+
     fun releaseHeldInputs() = hidController.releaseAllHeldInputs()
 
     private companion object {

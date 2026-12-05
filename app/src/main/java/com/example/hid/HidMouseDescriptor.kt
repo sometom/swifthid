@@ -13,7 +13,8 @@ package com.example.hid
  * - Report ID 2 (1 byte):
  *   Bit 0: Volume Increment (0xE9)
  *   Bit 1: Volume Decrement (0xEA)
- *   Bits 2..7: Constant padding
+ *   Bit 2: Play/Pause (0xCD)
+ *   Bits 3..7: Constant padding
  */
 object HidMouseDescriptor {
     const val REPORT_ID_BOOT = 0
@@ -27,6 +28,7 @@ object HidMouseDescriptor {
     const val CONSUMER_NONE = 0x00
     const val CONSUMER_VOLUME_UP = 0x01
     const val CONSUMER_VOLUME_DOWN = 0x02
+    const val CONSUMER_PLAY_PAUSE = 0x04
 
     const val PROTOCOL_BOOT_MODE = 0x00
     const val PROTOCOL_REPORT_MODE = 0x01
@@ -76,7 +78,7 @@ object HidMouseDescriptor {
         0xC0.toByte(),                //   End Collection (Physical)
         0xC0.toByte(),                // End Collection (Application)
 
-        // Collection 2: Consumer Control Volume Keys (Report ID = 2)
+        // Collection 2: Consumer Control Volume & Media Keys (Report ID = 2)
         0x05.toByte(), 0x0C.toByte(), // Usage Page (Consumer)
         0x09.toByte(), 0x01.toByte(), // Usage (Consumer Control)
         0xA1.toByte(), 0x01.toByte(), // Collection (Application)
@@ -84,11 +86,12 @@ object HidMouseDescriptor {
         0x15.toByte(), 0x00.toByte(), //   Logical Minimum (0)
         0x25.toByte(), 0x01.toByte(), //   Logical Maximum (1)
         0x75.toByte(), 0x01.toByte(), //   Report Size (1)
-        0x95.toByte(), 0x02.toByte(), //   Report Count (2)
+        0x95.toByte(), 0x03.toByte(), //   Report Count (3)
         0x09.toByte(), 0xE9.toByte(), //   Usage (Volume Increment)
         0x09.toByte(), 0xEA.toByte(), //   Usage (Volume Decrement)
+        0x09.toByte(), 0xCD.toByte(), //   Usage (Play/Pause)
         0x81.toByte(), 0x02.toByte(), //   Input (Data, Var, Abs)
-        0x75.toByte(), 0x06.toByte(), //   Report Size (6)
+        0x75.toByte(), 0x05.toByte(), //   Report Size (5)
         0x95.toByte(), 0x01.toByte(), //   Report Count (1)
         0x81.toByte(), 0x03.toByte(), //   Input (Const, Var, Abs)
         0xC0.toByte()                 // End Collection (Application)

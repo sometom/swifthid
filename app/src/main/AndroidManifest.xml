@@ -29,8 +29,11 @@
         android:theme="@style/Theme.SwiftHid">
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
             android:exported="true"
+            android:launchMode="singleTask"
             android:screenOrientation="portrait"
+            android:showWhenLocked="true"
             android:theme="@style/Theme.SwiftHid">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
