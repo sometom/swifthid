@@ -170,39 +170,20 @@
             android:orientation="horizontal">
 
             <Button
-                android:id="@+id/btnDiscoverable"
-                android:layout_width="0dp"
+                android:id="@+id/btnBluetoothSettings"
+                android:layout_width="match_parent"
                 android:layout_height="56dp"
-                android:layout_marginEnd="6dp"
-                android:layout_weight="1.3"
                 android:background="@drawable/bg_button_primary_tonal"
-                android:drawableStart="@drawable/ic_visibility"
+                android:contentDescription="@string/cd_bt_settings"
+                android:drawableStart="@drawable/ic_settings"
                 android:drawablePadding="8dp"
                 android:drawableTint="?attr/colorOnSecondaryContainer"
                 android:gravity="center"
                 android:paddingHorizontal="16dp"
                 android:stateListAnimator="@null"
-                android:text="@string/action_make_discoverable"
-                android:textAppearance="@style/TextAppearance.SwiftHid.Button"
-                android:textColor="?attr/colorOnSecondaryContainer" />
-
-            <Button
-                android:id="@+id/btnBluetoothSettings"
-                android:layout_width="0dp"
-                android:layout_height="56dp"
-                android:layout_marginStart="6dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_button_outlined"
-                android:contentDescription="@string/cd_bt_settings"
-                android:drawableStart="@drawable/ic_settings"
-                android:drawablePadding="8dp"
-                android:drawableTint="?attr/colorOnSurface"
-                android:gravity="center"
-                android:paddingHorizontal="14dp"
-                android:stateListAnimator="@null"
                 android:text="@string/action_open_bt_settings"
                 android:textAppearance="@style/TextAppearance.SwiftHid.Button"
-                android:textColor="?attr/colorOnSurface" />
+                android:textColor="?attr/colorOnSecondaryContainer" />
         </LinearLayout>
     </LinearLayout>
 
@@ -221,7 +202,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
-            android:minHeight="48dp"
+            android:minHeight="44dp"
             android:orientation="horizontal"
             android:paddingHorizontal="4dp">
 
@@ -232,37 +213,21 @@
                 android:contentDescription="@string/cd_status_indicator"
                 android:src="@drawable/bg_status_dot" />
 
-            <LinearLayout
+            <TextView
+                android:id="@+id/mouseConnectedHostTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/mouseConnectedHostTitle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:textAppearance="@style/TextAppearance.SwiftHid.Title"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="15sp"
-                    tools:text="Connected · Windows PC" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="@string/subtitle_connected"
-                    android:textAppearance="@style/TextAppearance.SwiftHid.BodySmall"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="11sp" />
-            </LinearLayout>
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.SwiftHid.Title"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="15sp"
+                tools:text="Windows PC" />
         </LinearLayout>
 
-        <!-- UPPER HALF: TRACKPAD BOX -->
+        <!-- UPPER HALF: TRACKPAD BOX (NO TEXT) -->
         <FrameLayout
             android:id="@+id/trackpadContainer"
             android:layout_width="match_parent"
@@ -276,35 +241,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:contentDescription="@string/cd_trackpad" />
-
-            <TextView
-                android:id="@+id/trackpadGestureSubtleHint"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="bottom|center_horizontal"
-                android:layout_marginBottom="12dp"
-                android:alpha="0.62"
-                android:importantForAccessibility="no"
-                android:text="@string/trackpad_hint_active"
-                android:textAppearance="@style/TextAppearance.SwiftHid.BodySmall"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="11sp" />
-
-            <TextView
-                android:id="@+id/dragIndicatorChip"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="top|center_horizontal"
-                android:layout_marginTop="12dp"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="4dp"
-                android:text="@string/trackpad_hint_drag"
-                android:textAppearance="@style/TextAppearance.SwiftHid.Label"
-                android:textColor="?attr/colorPrimary"
-                android:visibility="gone" />
         </FrameLayout>
 
-        <!-- LOWER HALF: 5 BUTTONS (UP/DOWN SCROLL, LEFT/RIGHT SCROLL, MIDDLE = RIGHT CLICK) -->
+        <!-- LOWER HALF: 5 BUTTONS (ARROW-ONLY SCROLLS + BLANK RIGHT CLICK BUTTON) -->
         <LinearLayout
             android:id="@+id/buttonsPad"
             android:layout_width="match_parent"
@@ -313,7 +252,7 @@
             android:orientation="vertical">
 
             <!-- Button 1: Scroll Up -->
-            <Button
+            <ImageButton
                 android:id="@+id/btnScrollUp"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
@@ -321,15 +260,10 @@
                 android:layout_weight="1"
                 android:background="@drawable/bg_button_tonal"
                 android:contentDescription="@string/cd_scroll_up"
-                android:drawableStart="@drawable/ic_arrow_up"
-                android:drawablePadding="8dp"
-                android:drawableTint="?attr/colorOnSurface"
-                android:gravity="center"
-                android:paddingHorizontal="24dp"
+                android:scaleType="center"
+                android:src="@drawable/ic_arrow_up"
                 android:stateListAnimator="@null"
-                android:text="@string/btn_scroll_up_label"
-                android:textAppearance="@style/TextAppearance.SwiftHid.Button"
-                android:textColor="?attr/colorOnSurface" />
+                android:tint="?attr/colorOnSurface" />
 
             <!-- Row 2: Button 2 (Scroll Left), Button 3 (Middle = Right Click), Button 4 (Scroll Right) -->
             <LinearLayout
@@ -358,11 +292,8 @@
                     android:layout_height="match_parent"
                     android:layout_weight="1.25"
                     android:background="@drawable/bg_button_primary_tonal"
-                    android:gravity="center"
-                    android:stateListAnimator="@null"
-                    android:text="@string/btn_right_click"
-                    android:textAppearance="@style/TextAppearance.SwiftHid.Button"
-                    android:textColor="?attr/colorOnSecondaryContainer" />
+                    android:contentDescription="@string/cd_right_click"
+                    android:stateListAnimator="@null" />
 
                 <ImageButton
                     android:id="@+id/btnScrollRight"
@@ -379,22 +310,17 @@
             </LinearLayout>
 
             <!-- Button 5: Scroll Down -->
-            <Button
+            <ImageButton
                 android:id="@+id/btnScrollDown"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_button_tonal"
                 android:contentDescription="@string/cd_scroll_down"
-                android:drawableStart="@drawable/ic_arrow_down"
-                android:drawablePadding="8dp"
-                android:drawableTint="?attr/colorOnSurface"
-                android:gravity="center"
-                android:paddingHorizontal="24dp"
+                android:scaleType="center"
+                android:src="@drawable/ic_arrow_down"
                 android:stateListAnimator="@null"
-                android:text="@string/btn_scroll_down_label"
-                android:textAppearance="@style/TextAppearance.SwiftHid.Button"
-                android:textColor="?attr/colorOnSurface" />
+                android:tint="?attr/colorOnSurface" />
         </LinearLayout>
     </LinearLayout>
 

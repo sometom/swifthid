@@ -19,7 +19,7 @@ import kotlin.math.hypot
 
 /**
  * Low-latency custom View trackpad supporting:
- * - Single-finger cursor movement with speed-adaptive acceleration
+ * - Single-finger cursor movement with smoothed speed-adaptive acceleration
  * - Single tap -> left click
  * - Long-press-and-hold -> left button drag lock
  * - Two-finger vertical swipe -> HID mouse wheel scroll
@@ -36,6 +36,8 @@ class TrackpadView @JvmOverloads constructor(
     var onPrimaryTap: (() -> Unit)? = null
     var onSecondaryTap: (() -> Unit)? = null
     var onDragStateChanged: ((dragging: Boolean) -> Unit)? = null
+    var onGestureStart: (() -> Unit)? = null
+    var onGestureEnd: (() -> Unit)? = null
     var onDisconnectedTap: (() -> Unit)? = null
 
     var isInputActive: Boolean = false
@@ -44,6 +46,8 @@ class TrackpadView @JvmOverloads constructor(
                 field = value
                 if (!value) {
                     gestureHandler.removeCallbacks(longPressRunnable)
+                    pendingDx = 0f
+                    pendingDy = 0f
                     if (isDragLocked) {
                         isDragLocked = false
                         onDragStateChanged?.invoke(false)
@@ -55,6 +59,7 @@ class TrackpadView @JvmOverloads constructor(
 
     private val density = resources.displayMetrics.density
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val moveStartSlop = touchSlop * 0.45f
     private val tapTimeoutMs = ViewConfiguration.getTapTimeout().toLong().coerceAtLeast(180L)
     private val longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong().coerceIn(300L, 400L)
 
@@ -62,6 +67,8 @@ class TrackpadView @JvmOverloads constructor(
     private val dotSpacing = 22f * density
     private val dotRadius = 1.15f * density
     private val scrollPixelsPerDetent = 22f * density
+    private val idleBorderStrokeWidth = 1.25f * density
+    private val dragBorderStrokeWidth = 2.25f * density
 
     private val clipPath = Path()
     private val boundsRect = RectF()
@@ -69,7 +76,7 @@ class TrackpadView @JvmOverloads constructor(
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.25f * density
+        strokeWidth = idleBorderStrokeWidth
     }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -80,6 +87,7 @@ class TrackpadView @JvmOverloads constructor(
 
     private var activeGlowColor = 0
     private var primaryColor = 0
+    private var borderColor = 0
 
     // Touch gesture state
     private var primaryPointerId = MotionEvent.INVALID_POINTER_ID
@@ -90,11 +98,16 @@ class TrackpadView @JvmOverloads constructor(
     private var downTimeMs = 0L
     private var maxPointersDuringGesture = 0
     private var movedBeyondSlop = false
+    private var hasStartedMoving = false
     private var isScrolling = false
     private var lastScrollAvgY = 0f
     private val gestureHandler = Handler(Looper.getMainLooper())
     private var isDragLocked = false
     private var lastEventTimeMs = 0L
+    private var lastMoveEmitTimeMs = 0L
+    private var smoothedSpeedDpPerMs = 0f
+    private var pendingDx = 0f
+    private var pendingDy = 0f
 
     private val longPressRunnable = Runnable {
         if (isInputActive &&
@@ -105,6 +118,12 @@ class TrackpadView @JvmOverloads constructor(
             !isDragLocked
         ) {
             isDragLocked = true
+            hasStartedMoving = true
+            smoothedSpeedDpPerMs = 0f
+            pendingDx = 0f
+            pendingDy = 0f
+            lastEventTimeMs = SystemClock.uptimeMillis()
+            lastMoveEmitTimeMs = lastEventTimeMs
             onDragStateChanged?.invoke(true)
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             invalidate()
@@ -136,7 +155,7 @@ class TrackpadView @JvmOverloads constructor(
             com.example.R.attr.colorSurfaceContainerLow,
             0xFF1C1F24.toInt()
         )
-        val borderColor = ThemeColors.resolveColor(
+        borderColor = ThemeColors.resolveColor(
             context,
             com.example.R.attr.colorOutlineVariant,
             0xFF3E454E.toInt()
@@ -165,7 +184,7 @@ class TrackpadView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        val inset = borderPaint.strokeWidth * 0.5f
+        val inset = dragBorderStrokeWidth * 0.5f
         boundsRect.set(inset, inset, w - inset, h - inset)
         clipPath.reset()
         clipPath.addRoundRect(boundsRect, cornerRadius, cornerRadius, Path.Direction.CW)
@@ -222,8 +241,16 @@ class TrackpadView @JvmOverloads constructor(
 
         canvas.restore()
 
-        // Crisp hairline border
-        borderPaint.alpha = if (isInputActive) 210 else 110
+        // Crisp hairline border (highlights in primary color while drag lock is active)
+        if (isDragLocked) {
+            borderPaint.color = primaryColor
+            borderPaint.strokeWidth = dragBorderStrokeWidth
+            borderPaint.alpha = 240
+        } else {
+            borderPaint.color = borderColor
+            borderPaint.strokeWidth = idleBorderStrokeWidth
+            borderPaint.alpha = if (isInputActive) 210 else 110
+        }
         canvas.drawRoundRect(boundsRect, cornerRadius, cornerRadius, borderPaint)
     }
 
@@ -239,6 +266,7 @@ class TrackpadView @JvmOverloads constructor(
                     triggerRipple(event.x, event.y)
                     return true
                 }
+                onGestureStart?.invoke()
                 primaryPointerId = event.getPointerId(0)
                 lastX = event.x
                 lastY = event.y
@@ -246,9 +274,14 @@ class TrackpadView @JvmOverloads constructor(
                 downY = event.y
                 downTimeMs = now
                 lastEventTimeMs = now
+                lastMoveEmitTimeMs = now
                 maxPointersDuringGesture = 1
                 movedBeyondSlop = false
+                hasStartedMoving = false
                 isScrolling = false
+                smoothedSpeedDpPerMs = 0f
+                pendingDx = 0f
+                pendingDy = 0f
                 gestureHandler.postDelayed(longPressRunnable, longPressTimeoutMs)
                 invalidate()
             }
@@ -257,6 +290,7 @@ class TrackpadView @JvmOverloads constructor(
                 gestureHandler.removeCallbacks(longPressRunnable)
                 maxPointersDuringGesture = maxOf(maxPointersDuringGesture, event.pointerCount)
                 if (isInputActive && event.pointerCount == 2) {
+                    flushPendingMove()
                     isScrolling = true
                     lastScrollAvgY = averageY(event)
                 }
@@ -283,25 +317,50 @@ class TrackpadView @JvmOverloads constructor(
                     if (idx >= 0) {
                         val x = event.getX(idx)
                         val y = event.getY(idx)
-                        val rawDx = x - lastX
-                        val rawDy = y - lastY
-                        lastX = x
-                        lastY = y
+                        val distFromDown = hypot(x - downX, y - downY)
 
-                        if (!movedBeyondSlop && hypot(x - downX, y - downY) > touchSlop) {
+                        if (!movedBeyondSlop && distFromDown > touchSlop) {
                             movedBeyondSlop = true
                             gestureHandler.removeCallbacks(longPressRunnable)
                         }
 
-                        val dtMs = (now - lastEventTimeMs).coerceIn(1L, 50L)
-                        lastEventTimeMs = now
+                        if (!hasStartedMoving) {
+                            if (distFromDown > moveStartSlop) {
+                                // Establish a clean baseline without dumping the initial slop offset
+                                hasStartedMoving = true
+                                movedBeyondSlop = true
+                                gestureHandler.removeCallbacks(longPressRunnable)
+                                lastX = x
+                                lastY = y
+                                lastEventTimeMs = now
+                                lastMoveEmitTimeMs = now
+                                smoothedSpeedDpPerMs = 0f
+                            }
+                        } else {
+                            val rawDx = x - lastX
+                            val rawDy = y - lastY
+                            lastX = x
+                            lastY = y
 
-                        if (movedBeyondSlop || hypot(rawDx, rawDy) > 0.5f) {
-                            val distDp = hypot(rawDx, rawDy) / density
-                            val speedDpPerMs = distDp / dtMs
-                            val gain = (1.0f + speedDpPerMs * 1.25f).coerceIn(1.0f, 2.75f)
-                            val normalizedScale = (1f / density) * 1.65f * gain
-                            onMove?.invoke(rawDx * normalizedScale, rawDy * normalizedScale)
+                            val dtMs = (now - lastEventTimeMs).coerceIn(8L, 45L)
+                            lastEventTimeMs = now
+
+                            val stepDistPx = hypot(rawDx, rawDy)
+                            if (stepDistPx > 0.05f) {
+                                val distDp = stepDistPx / density
+                                val instantSpeed = (distDp / dtMs).coerceAtMost(3.0f)
+                                smoothedSpeedDpPerMs = smoothedSpeedDpPerMs * 0.65f + instantSpeed * 0.35f
+                                val gain = (0.95f + smoothedSpeedDpPerMs * 0.72f).coerceIn(0.95f, 2.25f)
+                                val scale = (1f / density) * 1.5f * gain
+
+                                pendingDx += rawDx * scale
+                                pendingDy += rawDy * scale
+
+                                if ((now - lastMoveEmitTimeMs) >= MOVE_COALESCE_INTERVAL_MS) {
+                                    flushPendingMove()
+                                    lastMoveEmitTimeMs = now
+                                }
+                            }
                         }
                     }
                 }
@@ -317,6 +376,7 @@ class TrackpadView @JvmOverloads constructor(
                         primaryPointerId = event.getPointerId(nextIdx)
                         lastX = event.getX(nextIdx)
                         lastY = event.getY(nextIdx)
+                        lastEventTimeMs = now
                     }
                 }
                 if (event.pointerCount - 1 < 2 && maxPointersDuringGesture >= 2 && !movedBeyondSlop) {
@@ -342,10 +402,14 @@ class TrackpadView @JvmOverloads constructor(
                     return true
                 }
 
+                flushPendingMove()
+                onGestureEnd?.invoke()
+
                 if (isDragLocked) {
                     isDragLocked = false
                     onDragStateChanged?.invoke(false)
                 } else if (!movedBeyondSlop &&
+                    !hasStartedMoving &&
                     maxPointersDuringGesture == 1 &&
                     (now - downTimeMs) <= tapTimeoutMs
                 ) {
@@ -355,6 +419,8 @@ class TrackpadView @JvmOverloads constructor(
                 }
 
                 primaryPointerId = MotionEvent.INVALID_POINTER_ID
+                hasStartedMoving = false
+                smoothedSpeedDpPerMs = 0f
                 isScrolling = false
                 performClick()
                 invalidate()
@@ -363,16 +429,29 @@ class TrackpadView @JvmOverloads constructor(
             MotionEvent.ACTION_CANCEL -> {
                 gestureHandler.removeCallbacks(longPressRunnable)
                 activeSpots.clear()
+                pendingDx = 0f
+                pendingDy = 0f
+                onGestureEnd?.invoke()
                 if (isDragLocked) {
                     isDragLocked = false
                     onDragStateChanged?.invoke(false)
                 }
                 primaryPointerId = MotionEvent.INVALID_POINTER_ID
+                hasStartedMoving = false
+                smoothedSpeedDpPerMs = 0f
                 isScrolling = false
                 invalidate()
             }
         }
         return true
+    }
+
+    private fun flushPendingMove() {
+        if (pendingDx != 0f || pendingDy != 0f) {
+            onMove?.invoke(pendingDx, pendingDy)
+            pendingDx = 0f
+            pendingDy = 0f
+        }
     }
 
     override fun performClick(): Boolean {
@@ -411,5 +490,9 @@ class TrackpadView @JvmOverloads constructor(
         var sum = 0f
         for (i in 0 until event.pointerCount) sum += event.getY(i)
         return sum / event.pointerCount.coerceAtLeast(1)
+    }
+
+    private companion object {
+        const val MOVE_COALESCE_INTERVAL_MS = 8L
     }
 }

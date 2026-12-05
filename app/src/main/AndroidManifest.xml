@@ -9,9 +9,8 @@
         android:name="android.permission.BLUETOOTH_ADMIN"
         android:maxSdkVersion="30" />
 
-    <!-- Android 12+ (API 31+) least-privilege Bluetooth permissions -->
+    <!-- Android 12+ (API 31+) least-privilege Bluetooth permission -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
 
     <uses-feature
         android:name="android.hardware.bluetooth"

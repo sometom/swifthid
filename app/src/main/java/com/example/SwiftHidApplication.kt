@@ -35,8 +35,6 @@ class SwiftHidApplication : Application() {
 
     fun hasConnectPermission(): Boolean = hidController.hasConnectPermission()
 
-    fun hasAdvertisePermission(): Boolean = hidController.hasAdvertisePermission()
-
     fun getBondedHosts(): List<BondedHost> = hidController.loadBondedHosts()
 
     fun connectToHost(address: String) {
@@ -45,6 +43,8 @@ class SwiftHidApplication : Application() {
     }
 
     fun disconnect() = hidController.disconnect()
+
+    fun onTrackpadGestureReset() = hidController.resetMotionAccumulator()
 
     fun onTrackpadMove(dx: Float, dy: Float) = hidController.movePointer(dx, dy)
 

@@ -197,15 +197,6 @@ class BluetoothHidMouseController(
         }
     }
 
-    fun hasAdvertisePermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            appContext.checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) ==
-                PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
-    }
-
     @SuppressLint("MissingPermission")
     private fun isBluetoothEnabled(adapter: BluetoothAdapter): Boolean {
         return try {
@@ -292,7 +283,12 @@ class BluetoothHidMouseController(
                     onHostConnectedCallback(activeDevice.address)
                     publishState(ConnectionState.Connected(hostName, activeDevice.address))
                 } else {
-                    publishReadyState()
+                    val queuedAddress = pendingConnectAddress
+                    if (queuedAddress != null) {
+                        mainHandler.post { connect(queuedAddress) }
+                    } else {
+                        publishReadyState()
+                    }
                 }
             }
 
@@ -339,7 +335,7 @@ class BluetoothHidMouseController(
                             if (wasConnectingThisHost) {
                                 publishState(
                                     ConnectionState.Error(
-                                        message = "Could not open HID link with ${safeDeviceName(device)}. On Windows 11, set Bluetooth devices discovery to Advanced, forget on both PC & Phone, tap Discoverable (120s), then pair & connect from Windows Bluetooth Settings.",
+                                        message = "Could not open HID link with ${safeDeviceName(device)}. On Windows 11, set Bluetooth discovery to Advanced, forget on both PC & Phone, open Bluetooth settings below, then pair & click Connect from Windows.",
                                         bondedHosts = loadBondedHosts()
                                     )
                                 )
@@ -464,6 +460,7 @@ class BluetoothHidMouseController(
             return
         }
         if (!isAppRegistered) {
+            pendingConnectAddress = hostAddress
             registerHidApp()
             return
         }
@@ -486,7 +483,7 @@ class BluetoothHidMouseController(
         if (targetType == BluetoothDevice.DEVICE_TYPE_LE) {
             publishState(
                 ConnectionState.Error(
-                    message = "${safeDeviceName(target)} is paired over Bluetooth LE only. Forget it on both PC & Phone, set Windows 11 discovery to Advanced, tap Discoverable (120s), and pair from Windows.",
+                    message = "${safeDeviceName(target)} is paired over Bluetooth LE only. Forget it on both PC & Phone, set Windows 11 discovery to Advanced, open Bluetooth settings below, and pair from Windows.",
                     bondedHosts = loadBondedHosts()
                 )
             )
@@ -529,7 +526,7 @@ class BluetoothHidMouseController(
             pendingConnectAddress = null
             publishState(
                 ConnectionState.Error(
-                    message = "Unable to connect to ${safeDeviceName(target)}. Forget/re-pair while SwiftHID is Discoverable, or click Connect on Windows.",
+                    message = "Unable to connect to ${safeDeviceName(target)}. Forget & re-pair from Windows while Bluetooth settings are open, or click Connect on Windows.",
                     bondedHosts = loadBondedHosts()
                 )
             )
@@ -565,6 +562,10 @@ class BluetoothHidMouseController(
         } catch (_: SecurityException) {
             // Ignored
         }
+    }
+
+    fun resetMotionAccumulator() {
+        accumulator.reset()
     }
 
     fun movePointer(dx: Float, dy: Float) {

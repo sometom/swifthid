@@ -58,15 +58,13 @@ class MainActivity : Activity() {
     private lateinit var btnConnectAction: Button
     private lateinit var connectHostsContainer: LinearLayout
     private lateinit var connectEmptyContainer: View
-    private lateinit var btnDiscoverable: Button
     private lateinit var btnBluetoothSettings: Button
 
     private lateinit var mouseStatusDot: ImageView
     private lateinit var mouseConnectedHostTitle: TextView
     private lateinit var trackpadView: TrackpadView
-    private lateinit var dragIndicatorChip: TextView
-    private lateinit var btnScrollUp: Button
-    private lateinit var btnScrollDown: Button
+    private lateinit var btnScrollUp: ImageButton
+    private lateinit var btnScrollDown: ImageButton
     private lateinit var btnScrollLeft: ImageButton
     private lateinit var btnScrollRight: ImageButton
     private lateinit var btnRightClick: Button
@@ -154,7 +152,7 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_ENABLE_BT || requestCode == REQ_DISCOVERABLE) {
+        if (requestCode == REQ_ENABLE_BT) {
             appSession.refreshBluetoothState()
         }
     }
@@ -205,13 +203,11 @@ class MainActivity : Activity() {
         btnConnectAction = findViewById(R.id.btnConnectAction)
         connectHostsContainer = findViewById(R.id.connectHostsContainer)
         connectEmptyContainer = findViewById(R.id.connectEmptyContainer)
-        btnDiscoverable = findViewById(R.id.btnDiscoverable)
         btnBluetoothSettings = findViewById(R.id.btnBluetoothSettings)
 
         mouseStatusDot = findViewById(R.id.mouseStatusDot)
         mouseConnectedHostTitle = findViewById(R.id.mouseConnectedHostTitle)
         trackpadView = findViewById(R.id.trackpadView)
-        dragIndicatorChip = findViewById(R.id.dragIndicatorChip)
         btnScrollUp = findViewById(R.id.btnScrollUp)
         btnScrollDown = findViewById(R.id.btnScrollDown)
         btnScrollLeft = findViewById(R.id.btnScrollLeft)
@@ -319,10 +315,6 @@ class MainActivity : Activity() {
             it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             handleConnectScreenAction()
         }
-        btnDiscoverable.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            requestDiscoverable()
-        }
         btnBluetoothSettings.setOnClickListener {
             openSystemBluetoothSettings()
         }
@@ -330,13 +322,14 @@ class MainActivity : Activity() {
 
     private fun setupMouseScreen() {
         trackpadView.apply {
+            onGestureStart = { appSession.onTrackpadGestureReset() }
+            onGestureEnd = { appSession.onTrackpadGestureReset() }
             onMove = { dx, dy -> appSession.onTrackpadMove(dx, dy) }
             onScroll = { dWheel -> appSession.onTrackpadScroll(dWheel, 0f) }
             onPrimaryTap = { appSession.onPrimaryTap() }
             onSecondaryTap = { appSession.onSecondaryTap() }
             onDragStateChanged = { dragging ->
                 appSession.onLeftButtonChanged(dragging)
-                dragIndicatorChip.visibility = if (dragging) View.VISIBLE else View.GONE
             }
         }
 
@@ -505,7 +498,6 @@ class MainActivity : Activity() {
         if (!isConnected) {
             stopScrollRepeat()
             resetRightClickGestureState()
-            dragIndicatorChip.visibility = View.GONE
         }
 
         trackpadView.isInputActive = isConnected
@@ -518,7 +510,6 @@ class MainActivity : Activity() {
                 connectStatusTitle.text = getString(R.string.status_unsupported)
                 connectStatusSubtitle.text = state.reason
                 btnConnectAction.visibility = View.GONE
-                btnDiscoverable.isEnabled = false
                 renderBondedHosts(emptyList(), enabled = false)
             }
 
@@ -528,7 +519,6 @@ class MainActivity : Activity() {
                 connectStatusSubtitle.text = getString(R.string.subtitle_permission_needed)
                 btnConnectAction.visibility = View.VISIBLE
                 btnConnectAction.text = getString(R.string.action_grant_permission)
-                btnDiscoverable.isEnabled = false
                 renderBondedHosts(emptyList(), enabled = false)
             }
 
@@ -538,7 +528,6 @@ class MainActivity : Activity() {
                 connectStatusSubtitle.text = getString(R.string.subtitle_bt_off)
                 btnConnectAction.visibility = View.VISIBLE
                 btnConnectAction.text = getString(R.string.action_enable_bt)
-                btnDiscoverable.isEnabled = false
                 renderBondedHosts(emptyList(), enabled = false)
             }
 
@@ -551,7 +540,6 @@ class MainActivity : Activity() {
                     getString(R.string.subtitle_ready_hosts)
                 }
                 btnConnectAction.visibility = View.GONE
-                btnDiscoverable.isEnabled = true
                 renderBondedHosts(state.bondedHosts, enabled = true)
             }
 
@@ -561,13 +549,12 @@ class MainActivity : Activity() {
                 connectStatusSubtitle.text = getString(R.string.subtitle_connecting)
                 btnConnectAction.visibility = View.VISIBLE
                 btnConnectAction.text = getString(R.string.action_cancel)
-                btnDiscoverable.isEnabled = false
                 renderBondedHosts(appSession.getBondedHosts(), enabled = false)
             }
 
             is ConnectionState.Connected -> {
                 mouseStatusDot.imageTintList = ColorStateList.valueOf(activeColor)
-                mouseConnectedHostTitle.text = getString(R.string.status_connected, state.hostName)
+                mouseConnectedHostTitle.text = state.hostName
             }
 
             is ConnectionState.Error -> {
@@ -575,7 +562,6 @@ class MainActivity : Activity() {
                 connectStatusTitle.text = getString(R.string.status_error)
                 connectStatusSubtitle.text = state.message
                 btnConnectAction.visibility = View.GONE
-                btnDiscoverable.isEnabled = true
                 renderBondedHosts(state.bondedHosts, enabled = true)
             }
         }
@@ -630,10 +616,7 @@ class MainActivity : Activity() {
     private fun requestBluetoothPermissions() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             requestPermissions(
-                arrayOf(
-                    Manifest.permission.BLUETOOTH_CONNECT,
-                    Manifest.permission.BLUETOOTH_ADVERTISE
-                ),
+                arrayOf(Manifest.permission.BLUETOOTH_CONNECT),
                 REQ_BLUETOOTH_PERMS
             )
         }
@@ -648,18 +631,6 @@ class MainActivity : Activity() {
         startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQ_ENABLE_BT)
     }
 
-    private fun requestDiscoverable() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !appSession.hasAdvertisePermission()) {
-            requestBluetoothPermissions()
-            return
-        }
-        val intent = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).apply {
-            putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)
-        }
-        @Suppress("DEPRECATION")
-        startActivityForResult(intent, REQ_DISCOVERABLE)
-    }
-
     private fun openSystemBluetoothSettings() {
         startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
     }
@@ -669,7 +640,6 @@ class MainActivity : Activity() {
         const val SCREEN_MOUSE = 1
         const val REQ_BLUETOOTH_PERMS = 101
         const val REQ_ENABLE_BT = 102
-        const val REQ_DISCOVERABLE = 103
         const val SCROLL_REPEAT_DELAY_MS = 210L
         const val SCROLL_REPEAT_INTERVAL_MS = 55L
         const val RIGHT_HOLD_DELAY_MS = 220L
