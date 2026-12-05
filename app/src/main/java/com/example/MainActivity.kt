@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
@@ -49,6 +50,8 @@ class MainActivity : Activity() {
     private var rightHandledDoubleTap = false
 
     private var exitingForBluetoothOff = false
+    private var lastRenderedHosts: List<BondedHost>? = null
+    private var lastRenderedHostsEnabled: Boolean? = null
 
     private lateinit var screenFlipper: ViewFlipper
     private lateinit var connectScreenRoot: View
@@ -79,6 +82,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        syncLockScreenVisibility(appSession.connectionState is ConnectionState.Connected)
         setContentView(R.layout.activity_main)
         setupEdgeToEdge()
 
@@ -86,7 +90,6 @@ class MainActivity : Activity() {
         applyEdgeToEdgeInsets()
         setupConnectScreen()
         setupMouseScreen()
-        syncLockScreenVisibility(appSession.connectionState is ConnectionState.Connected)
 
         if (!appSession.hasConnectPermission() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             requestBluetoothPermissions()
@@ -114,6 +117,9 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         appSession.setStateListener(null)
+        if (!isChangingConfigurations) {
+            appSession.pauseHidIfIdle()
+        }
         super.onStop()
     }
 
@@ -541,6 +547,12 @@ class MainActivity : Activity() {
     }
 
     private fun renderBondedHosts(hosts: List<BondedHost>, enabled: Boolean) {
+        if (lastRenderedHosts == hosts && lastRenderedHostsEnabled == enabled) {
+            return
+        }
+        lastRenderedHosts = hosts
+        lastRenderedHostsEnabled = enabled
+
         connectHostsContainer.removeAllViews()
         if (hosts.isEmpty()) {
             connectEmptyContainer.visibility = View.VISIBLE
@@ -575,7 +587,15 @@ class MainActivity : Activity() {
     }
 
     private fun requestBluetoothPermissions() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val permissions = mutableListOf(Manifest.permission.BLUETOOTH_CONNECT)
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            requestPermissions(permissions.toTypedArray(), REQ_BLUETOOTH_PERMS)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             requestPermissions(
                 arrayOf(Manifest.permission.BLUETOOTH_CONNECT),
                 REQ_BLUETOOTH_PERMS

@@ -4,6 +4,8 @@
     <string name="status_connecting">Connecting to %1$s… Tap to cancel</string>
     <string name="status_permission_needed">Bluetooth permission required. Tap to allow.</string>
     <string name="toast_bt_off_exit">Turn on Bluetooth to use SwiftHID.</string>
+    <string name="notification_channel_name">Active mouse connection</string>
+    <string name="notification_connected_text">Connected to %1$s</string>
 
     <string name="windows_pair_tip">Windows 11/10: set Bluetooth devices discovery to Advanced, remove old pairings on both PC &amp; Phone, keep SwiftHID open, and pair from Windows Bluetooth Settings.</string>
     <string name="section_paired_devices">Connect to device</string>

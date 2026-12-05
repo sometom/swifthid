@@ -132,14 +132,67 @@ class ExampleRobolectricTest {
         trackpad.onTouchEvent(MotionEvent.obtain(holdStart, holdStart + waitMs + 50, MotionEvent.ACTION_UP, 220f, 220f, 0))
         assertEquals(listOf(true, false), dragStates)
 
-        // First move past slop establishes clean baseline without jumping, subsequent moves emit smoothly
+        // First move past slop establishes clean baseline without jumping; 20 ms coalescing buffers sub-20ms moves
         moves.clear()
         val swipeStart = t0 + 1500
         trackpad.onTouchEvent(MotionEvent.obtain(swipeStart, swipeStart, MotionEvent.ACTION_DOWN, 100f, 100f, 0))
         trackpad.onTouchEvent(MotionEvent.obtain(swipeStart, swipeStart + 12, MotionEvent.ACTION_MOVE, 140f, 100f, 0))
         assertTrue(moves.isEmpty())
-        trackpad.onTouchEvent(MotionEvent.obtain(swipeStart, swipeStart + 24, MotionEvent.ACTION_MOVE, 150f, 100f, 0))
+        trackpad.onTouchEvent(MotionEvent.obtain(swipeStart, swipeStart + 24, MotionEvent.ACTION_MOVE, 146f, 100f, 0))
+        assertTrue(moves.isEmpty())
+        trackpad.onTouchEvent(MotionEvent.obtain(swipeStart, swipeStart + 34, MotionEvent.ACTION_MOVE, 152f, 100f, 0))
         assertEquals(1, moves.size)
         assertTrue(moves[0].first > 0f && moves[0].first < 25f)
+
+        // Verify cached static grid bitmap renders cleanly when sized
+        trackpad.measure(
+            View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(500, View.MeasureSpec.EXACTLY)
+        )
+        trackpad.layout(0, 0, 400, 500)
+        val bitmap = android.graphics.Bitmap.createBitmap(400, 500, android.graphics.Bitmap.Config.ARGB_8888)
+        trackpad.draw(android.graphics.Canvas(bitmap))
+        bitmap.recycle()
+    }
+
+    @Test
+    fun `keep alive service promotes to foreground with notification and stops on stop action`() {
+        val app = ApplicationProvider.getApplicationContext<SwiftHidApplication>()
+        shadowOf(app).grantPermissions(android.Manifest.permission.BLUETOOTH_CONNECT)
+
+        val startIntent = android.content.Intent(app, com.example.hid.HidKeepAliveService::class.java)
+            .putExtra(com.example.hid.HidKeepAliveService.EXTRA_HOST_NAME, "Desktop PC")
+        val serviceController = Robolectric.buildService(
+            com.example.hid.HidKeepAliveService::class.java,
+            startIntent
+        ).create().startCommand(0, 1)
+
+        val service = serviceController.get()
+        val shadowService = shadowOf(service)
+        assertFalse(shadowService.isForegroundStopped)
+        assertNotNull(shadowService.lastForegroundNotification)
+        assertEquals(
+            com.example.hid.HidKeepAliveService.NOTIFICATION_ID,
+            shadowService.lastForegroundNotificationId
+        )
+
+        val stopIntent = android.content.Intent(app, com.example.hid.HidKeepAliveService::class.java)
+            .setAction(com.example.hid.HidKeepAliveService.ACTION_STOP)
+        serviceController.withIntent(stopIntent).startCommand(0, 2)
+        assertTrue(shadowService.isForegroundStopped)
+        assertTrue(shadowService.isStoppedBySelf)
+    }
+
+    @Test
+    fun `idle controller pauses hid registration when disconnected`() {
+        val app = ApplicationProvider.getApplicationContext<SwiftHidApplication>()
+        val controller = com.example.hid.BluetoothHidMouseController(
+            context = app,
+            getLastConnectedAddress = { null },
+            onHostConnectedCallback = {}
+        )
+        controller.start()
+        assertTrue(controller.pauseIfDisconnected())
+        controller.release()
     }
 }

@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import com.example.hid.BluetoothHidMouseController
 import com.example.hid.BondedHost
 import com.example.hid.ConnectionState
+import com.example.hid.HidKeepAliveService
 import com.example.hid.HidMouseDescriptor
 
 class SwiftHidApplication : Application() {
@@ -14,6 +15,10 @@ class SwiftHidApplication : Application() {
         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
 
+    private var uiStateListener: ((ConnectionState) -> Unit)? = null
+    private var keepAliveActive = false
+    private var keepAliveHost: String? = null
+
     val hidController: BluetoothHidMouseController by lazy {
         BluetoothHidMouseController(
             context = this,
@@ -21,17 +26,40 @@ class SwiftHidApplication : Application() {
             onHostConnectedCallback = { address ->
                 prefs.edit().putString(KEY_LAST_HOST_ADDRESS, address).apply()
             }
-        ).apply { start() }
+        ).apply {
+            onStateChanged = { state ->
+                syncKeepAliveService(state)
+                uiStateListener?.invoke(state)
+            }
+            start()
+        }
     }
 
     val connectionState: ConnectionState
         get() = hidController.currentState
 
     fun setStateListener(listener: ((ConnectionState) -> Unit)?) {
-        hidController.onStateChanged = listener
+        uiStateListener = listener
+        listener?.invoke(hidController.currentState)
+    }
+
+    private fun syncKeepAliveService(state: ConnectionState) {
+        if (state is ConnectionState.Connected) {
+            if (!keepAliveActive || keepAliveHost != state.hostName) {
+                keepAliveActive = true
+                keepAliveHost = state.hostName
+                HidKeepAliveService.start(this, state.hostName)
+            }
+        } else if (keepAliveActive) {
+            keepAliveActive = false
+            keepAliveHost = null
+            HidKeepAliveService.stop(this)
+        }
     }
 
     fun refreshBluetoothState() = hidController.refreshAndEnsureInitialized()
+
+    fun pauseHidIfIdle(): Boolean = hidController.pauseIfDisconnected()
 
     fun hasConnectPermission(): Boolean = hidController.hasConnectPermission()
 
@@ -42,7 +70,14 @@ class SwiftHidApplication : Application() {
         hidController.connect(address)
     }
 
-    fun disconnect() = hidController.disconnect()
+    fun disconnect() {
+        hidController.disconnect()
+        if (hidController.currentState !is ConnectionState.Connected && keepAliveActive) {
+            keepAliveActive = false
+            keepAliveHost = null
+            HidKeepAliveService.stop(this)
+        }
+    }
 
     fun onTrackpadGestureReset() = hidController.resetMotionAccumulator()
 

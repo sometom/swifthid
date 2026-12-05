@@ -1,12 +1,12 @@
 package com.example.ui
 
 import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RadialGradient
 import android.graphics.RectF
-import android.graphics.Shader
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -15,11 +15,12 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * Low-latency custom View trackpad supporting:
- * - Single-finger cursor movement with smoothed speed-adaptive acceleration
+ * Low-latency, battery-efficient custom View trackpad supporting:
+ * - Single-finger cursor movement with smoothed speed-adaptive acceleration (20 ms coalesced)
  * - Single tap -> left click
  * - Long-press-and-hold -> left button drag lock
  * - Two-finger vertical swipe -> HID mouse wheel scroll
@@ -53,6 +54,7 @@ class TrackpadView @JvmOverloads constructor(
                         onDragStateChanged?.invoke(false)
                     }
                 }
+                invalidateGridCache()
                 invalidate()
             }
         }
@@ -79,15 +81,17 @@ class TrackpadView @JvmOverloads constructor(
         strokeWidth = idleBorderStrokeWidth
     }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ripplePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2.2f * density
     }
 
-    private var activeGlowColor = 0
     private var primaryColor = 0
     private var borderColor = 0
+
+    // Cached static background + dot matrix bitmap (rebuilt only on resize, theme, or active state change)
+    private var cachedGridBitmap: Bitmap? = null
+    private var cachedGridActive = false
 
     // Touch gesture state
     private var primaryPointerId = MotionEvent.INVALID_POINTER_ID
@@ -130,13 +134,11 @@ class TrackpadView @JvmOverloads constructor(
         }
     }
 
-    // Visual ripple state
-    private data class TouchSpot(val x: Float, val y: Float)
-    private val activeSpots = mutableListOf<TouchSpot>()
+    // Brief tap flash state (animates only for ~280 ms on tap)
     private var rippleX = 0f
     private var rippleY = 0f
     private var rippleStartMs = 0L
-    private var rippleDurationMs = 280L
+    private val rippleDurationMs = 280L
 
     init {
         isClickable = true
@@ -144,8 +146,16 @@ class TrackpadView @JvmOverloads constructor(
         refreshThemeColors()
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration?) {
+        super.onConfigurationChanged(newConfig)
+        refreshThemeColors()
+        invalidateGridCache()
+        invalidate()
+    }
+
     override fun onDetachedFromWindow() {
         gestureHandler.removeCallbacks(longPressRunnable)
+        invalidateGridCache()
         super.onDetachedFromWindow()
     }
 
@@ -170,7 +180,6 @@ class TrackpadView @JvmOverloads constructor(
             com.example.R.attr.colorPrimary,
             0xFF67D4F5.toInt()
         )
-        activeGlowColor = withAlpha(primaryColor, 58)
 
         bgPaint.color = surfaceColor
         borderPaint.color = borderColor
@@ -182,64 +191,74 @@ class TrackpadView @JvmOverloads constructor(
         return (color and 0x00FFFFFF) or ((alpha and 0xFF) shl 24)
     }
 
+    private fun invalidateGridCache() {
+        cachedGridBitmap?.recycle()
+        cachedGridBitmap = null
+    }
+
+    private fun ensureGridBitmap(): Bitmap? {
+        if (width <= 0 || height <= 0) return null
+        val existing = cachedGridBitmap
+        if (existing != null && !existing.isRecycled && cachedGridActive == isInputActive) {
+            return existing
+        }
+
+        existing?.recycle()
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val offscreen = Canvas(bitmap)
+        offscreen.save()
+        offscreen.clipPath(clipPath)
+        offscreen.drawRoundRect(boundsRect, cornerRadius, cornerRadius, bgPaint)
+
+        dotPaint.alpha = if (isInputActive) 68 else 32
+        var y = dotSpacing
+        while (y < height - dotSpacing * 0.5f) {
+            var x = dotSpacing
+            while (x < width - dotSpacing * 0.5f) {
+                offscreen.drawCircle(x, y, dotRadius, dotPaint)
+                x += dotSpacing
+            }
+            y += dotSpacing
+        }
+        offscreen.restore()
+
+        cachedGridBitmap = bitmap
+        cachedGridActive = isInputActive
+        return bitmap
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         val inset = dragBorderStrokeWidth * 0.5f
         boundsRect.set(inset, inset, w - inset, h - inset)
         clipPath.reset()
         clipPath.addRoundRect(boundsRect, cornerRadius, cornerRadius, Path.Direction.CW)
+        invalidateGridCache()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        refreshThemeColors()
 
-        canvas.save()
-        canvas.clipPath(clipPath)
-
-        // Surface fill
-        canvas.drawRoundRect(boundsRect, cornerRadius, cornerRadius, bgPaint)
-
-        // Precision dot matrix
-        dotPaint.alpha = if (isInputActive) 68 else 32
-        var y = dotSpacing
-        while (y < height - dotSpacing * 0.5f) {
-            var x = dotSpacing
-            while (x < width - dotSpacing * 0.5f) {
-                canvas.drawCircle(x, y, dotRadius, dotPaint)
-                x += dotSpacing
-            }
-            y += dotSpacing
+        ensureGridBitmap()?.let { bitmap ->
+            canvas.drawBitmap(bitmap, 0f, 0f, null)
         }
 
-        // Active finger radial glow
-        if (activeSpots.isNotEmpty()) {
-            val radius = (if (isDragLocked) 88f else 72f) * density
-            for (spot in activeSpots) {
-                glowPaint.shader = RadialGradient(
-                    spot.x,
-                    spot.y,
-                    radius,
-                    intArrayOf(activeGlowColor, 0x00000000),
-                    floatArrayOf(0f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-                canvas.drawCircle(spot.x, spot.y, radius, glowPaint)
+        // Brief tap flash (animates only when a tap occurs)
+        if (rippleStartMs > 0L) {
+            val elapsed = SystemClock.uptimeMillis() - rippleStartMs
+            if (elapsed in 0..rippleDurationMs) {
+                val progress = elapsed.toFloat() / rippleDurationMs
+                val r = (18f + 46f * progress) * density
+                ripplePaint.alpha = ((1f - progress) * 180f).toInt().coerceIn(0, 255)
+                canvas.save()
+                canvas.clipPath(clipPath)
+                canvas.drawCircle(rippleX, rippleY, r, ripplePaint)
+                canvas.restore()
+                postInvalidateOnAnimation()
+            } else {
+                rippleStartMs = 0L
             }
         }
-
-        // Tap ripple
-        val now = SystemClock.uptimeMillis()
-        val elapsed = now - rippleStartMs
-        if (rippleStartMs > 0L && elapsed in 0..rippleDurationMs) {
-            val progress = elapsed.toFloat() / rippleDurationMs
-            val r = (18f + 46f * progress) * density
-            ripplePaint.alpha = ((1f - progress) * 180f).toInt().coerceIn(0, 255)
-            canvas.drawCircle(rippleX, rippleY, r, ripplePaint)
-            postInvalidateOnAnimation()
-        }
-
-        canvas.restore()
 
         // Crisp hairline border (highlights in primary color while drag lock is active)
         if (isDragLocked) {
@@ -256,13 +275,14 @@ class TrackpadView @JvmOverloads constructor(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         parent?.requestDisallowInterceptTouchEvent(true)
-        updateActiveSpots(event)
 
         val now = event.eventTime
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 gestureHandler.removeCallbacks(longPressRunnable)
                 if (!isInputActive) {
+                    downX = event.x
+                    downY = event.y
                     triggerRipple(event.x, event.y)
                     return true
                 }
@@ -283,7 +303,6 @@ class TrackpadView @JvmOverloads constructor(
                 pendingDx = 0f
                 pendingDy = 0f
                 gestureHandler.postDelayed(longPressRunnable, longPressTimeoutMs)
-                invalidate()
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -294,7 +313,6 @@ class TrackpadView @JvmOverloads constructor(
                     isScrolling = true
                     lastScrollAvgY = averageY(event)
                 }
-                invalidate()
             }
 
             MotionEvent.ACTION_MOVE -> {
@@ -304,10 +322,10 @@ class TrackpadView @JvmOverloads constructor(
                     val avgY = averageY(event)
                     val deltaY = avgY - lastScrollAvgY
                     lastScrollAvgY = avgY
-                    if (!movedBeyondSlop && kotlin.math.abs(deltaY) > touchSlop * 0.4f) {
+                    if (!movedBeyondSlop && abs(deltaY) > touchSlop * 0.4f) {
                         movedBeyondSlop = true
                     }
-                    if (isScrolling && kotlin.math.abs(deltaY) > 0.25f) {
+                    if (isScrolling && abs(deltaY) > 0.25f) {
                         // Natural scroll direction: swipe up -> negative wheel, swipe down -> positive wheel
                         val wheelUnits = -deltaY / scrollPixelsPerDetent
                         onScroll?.invoke(wheelUnits)
@@ -364,7 +382,6 @@ class TrackpadView @JvmOverloads constructor(
                         }
                     }
                 }
-                invalidate()
             }
 
             MotionEvent.ACTION_POINTER_UP -> {
@@ -387,24 +404,22 @@ class TrackpadView @JvmOverloads constructor(
                         movedBeyondSlop = true
                     }
                 }
-                invalidate()
             }
 
             MotionEvent.ACTION_UP -> {
                 gestureHandler.removeCallbacks(longPressRunnable)
-                activeSpots.clear()
                 if (!isInputActive) {
                     if (hypot(event.x - downX, event.y - downY) <= touchSlop * 2f) {
                         onDisconnectedTap?.invoke()
                     }
                     performClick()
-                    invalidate()
                     return true
                 }
 
                 flushPendingMove()
                 onGestureEnd?.invoke()
 
+                val wasDragLocked = isDragLocked
                 if (isDragLocked) {
                     isDragLocked = false
                     onDragStateChanged?.invoke(false)
@@ -423,15 +438,17 @@ class TrackpadView @JvmOverloads constructor(
                 smoothedSpeedDpPerMs = 0f
                 isScrolling = false
                 performClick()
-                invalidate()
+                if (wasDragLocked) {
+                    invalidate()
+                }
             }
 
             MotionEvent.ACTION_CANCEL -> {
                 gestureHandler.removeCallbacks(longPressRunnable)
-                activeSpots.clear()
                 pendingDx = 0f
                 pendingDy = 0f
                 onGestureEnd?.invoke()
+                val wasDragLocked = isDragLocked
                 if (isDragLocked) {
                     isDragLocked = false
                     onDragStateChanged?.invoke(false)
@@ -440,7 +457,9 @@ class TrackpadView @JvmOverloads constructor(
                 hasStartedMoving = false
                 smoothedSpeedDpPerMs = 0f
                 isScrolling = false
-                invalidate()
+                if (wasDragLocked) {
+                    invalidate()
+                }
             }
         }
         return true
@@ -456,21 +475,6 @@ class TrackpadView @JvmOverloads constructor(
 
     override fun performClick(): Boolean {
         return super.performClick()
-    }
-
-    private fun updateActiveSpots(event: MotionEvent) {
-        activeSpots.clear()
-        if (event.actionMasked == MotionEvent.ACTION_UP ||
-            event.actionMasked == MotionEvent.ACTION_CANCEL
-        ) {
-            return
-        }
-        for (i in 0 until event.pointerCount) {
-            if (event.actionMasked == MotionEvent.ACTION_POINTER_UP && i == event.actionIndex) {
-                continue
-            }
-            activeSpots.add(TouchSpot(event.getX(i), event.getY(i)))
-        }
     }
 
     private fun triggerRipple(x: Float, y: Float) {
@@ -492,7 +496,7 @@ class TrackpadView @JvmOverloads constructor(
         return sum / event.pointerCount.coerceAtLeast(1)
     }
 
-    private companion object {
-        const val MOVE_COALESCE_INTERVAL_MS = 8L
+    companion object {
+        const val MOVE_COALESCE_INTERVAL_MS = 20L
     }
 }

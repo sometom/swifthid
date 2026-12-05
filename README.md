@@ -11,8 +11,8 @@ Two-Screen Flow:
 
 2. Mouse Control Screen (opens automatically when connected; pressing Back disconnects and closing the app disconnects):
    - Top status bar: displays only a status dot and the connected device's name (no extra text and no interactive media controls).
-   - Upper half: a clean, text-free trackpad area with a rounded border, subtle dot grid, active touch glow, and border highlight when dragging.
-     - Single-finger swipe moves the cursor smoothly without jumping when starting a swipe or lifting and touching again.
+   - Upper half: a clean, text-free trackpad area with a rounded border, subtle static dot grid, brief flash on tap (without continuous finger-follow glow to save battery), and border highlight when dragging.
+     - Single-finger swipe moves the cursor smoothly with battery-friendly pacing and without jumping when starting a swipe or lifting and touching again.
      - Single tap left-clicks.
      - Long press and hold locks left-drag until lifted.
      - Two-finger vertical swipe scrolls and two-finger tap right-clicks.
@@ -23,4 +23,4 @@ Two-Screen Flow:
 Hardware Buttons & Lock-Screen Behavior:
 - Pressing the phone's physical Volume Up and Volume Down buttons while connected adjusts the host device's volume without changing the phone's local volume.
 - Allow normal screen timeout (do not force the display to stay awake).
-- Keep the Bluetooth connection active when locking the screen, and display the remote directly over the lock screen when waking the phone (like Waze) so you can resume controlling the host immediately without unlocking.
+- Keep the Bluetooth connection alive while locked with a quiet ongoing status notification so the system does not freeze or disconnect the session, display the remote directly over the lock screen when waking the phone (when permitted by the phone) so you can control the host immediately without unlocking, and return to the device list if the connection drops. When disconnected and moved to the background, pause mouse readiness until you return to save battery.

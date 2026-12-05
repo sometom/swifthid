@@ -86,4 +86,25 @@ class HidReportCodecTest {
         assertArrayEquals(byteArrayOf(0x01, 127, (-13).toByte(), 0, 0), reports[1])
         assertArrayEquals(byteArrayOf(0x01, 46, 0, 0, 0), reports[2])
     }
+
+    @Test
+    fun `zero-allocation step accumulator and in-place encoder match report format`() {
+        val accumulator = HidReportAccumulator()
+        assertEquals(false, accumulator.consumeMoveStep(0.3f, 0.3f))
+        assertEquals(true, accumulator.consumeMoveStep(0.8f, -1.4f))
+        assertEquals(1, accumulator.consumedX)
+        assertEquals(-1, accumulator.consumedY)
+
+        val buf5 = ByteArray(5)
+        HidReportAccumulator.encodeMouseReportInto(
+            out = buf5,
+            buttons = HidMouseDescriptor.BUTTON_RIGHT,
+            dx = accumulator.consumedX,
+            dy = accumulator.consumedY,
+            wheel = -2,
+            pan = 1,
+            bootMode = false
+        )
+        assertArrayEquals(byteArrayOf(0x02, 1, (-1).toByte(), (-2).toByte(), 1), buf5)
+    }
 }
