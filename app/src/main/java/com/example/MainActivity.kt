@@ -304,6 +304,7 @@ class MainActivity : Activity() {
             when (appSession.connectionState) {
                 ConnectionState.PermissionRequired -> requestBluetoothPermissions()
                 is ConnectionState.Connecting -> appSession.disconnect()
+                is ConnectionState.Error -> appSession.retryFromError()
                 else -> Unit
             }
         }
@@ -538,7 +539,7 @@ class MainActivity : Activity() {
 
             is ConnectionState.Error -> {
                 connectInlineStatus.visibility = View.VISIBLE
-                connectInlineStatus.isClickable = false
+                connectInlineStatus.isClickable = true
                 connectInlineStatus.text = state.message
                 renderBondedHosts(state.bondedHosts, enabled = true)
             }

@@ -59,6 +59,8 @@ class SwiftHidApplication : Application() {
 
     fun refreshBluetoothState() = hidController.refreshAndEnsureInitialized()
 
+    fun retryFromError() = hidController.refreshAndEnsureInitialized(clearError = true)
+
     fun pauseHidIfIdle(): Boolean = hidController.pauseIfDisconnected()
 
     fun hasConnectPermission(): Boolean = hidController.hasConnectPermission()

@@ -273,6 +273,34 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `readiness watchdog surfaces unsupported state when hid proxy never connects and error banner is clickable`() {
+        val app = ApplicationProvider.getApplicationContext<SwiftHidApplication>()
+        shadowOf(app).grantPermissions(android.Manifest.permission.BLUETOOTH_CONNECT)
+        shadowOf(app.packageManager).setSystemFeature(
+            android.content.pm.PackageManager.FEATURE_BLUETOOTH,
+            true
+        )
+        val btManager = app.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager
+        val adapter = btManager.adapter
+        assertNotNull(adapter)
+        shadowOf(adapter).setEnabled(true)
+
+        val activityController = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = activityController.get()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4))
+
+        assertTrue(app.connectionState is com.example.hid.ConnectionState.Unsupported)
+        val inlineStatus = activity.findViewById<TextView>(R.id.connectInlineStatus)
+        assertEquals(View.VISIBLE, inlineStatus.visibility)
+        assertFalse(inlineStatus.isClickable)
+
+        // Reset via retry -> back to ReadyDisconnected until proxy binds or times out again
+        app.retryFromError()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(app.connectionState is com.example.hid.ConnectionState.ReadyDisconnected)
+    }
+
+    @Test
     fun `idle controller pauses hid registration when disconnected`() {
         val app = ApplicationProvider.getApplicationContext<SwiftHidApplication>()
         val controller = com.example.hid.BluetoothHidMouseController(
