@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -72,3 +72,25 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish public APK release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK_FILE=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -type f | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            echo "No APK found to release" >&2
+            exit 1
+          fi
+          cp "$APK_FILE" /tmp/SwiftHID-debug.apk
+          NOTES="Latest SwiftHID debug APK built from commit ${GITHUB_SHA::7}."
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest /tmp/SwiftHID-debug.apk --clobber
+            gh release edit latest --title "SwiftHID Latest" --notes "$NOTES"
+          else
+            gh release create latest /tmp/SwiftHID-debug.apk \
+              --target "$GITHUB_SHA" \
+              --title "SwiftHID Latest" \
+              --notes "$NOTES"
+          fi

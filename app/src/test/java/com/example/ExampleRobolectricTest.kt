@@ -184,6 +184,95 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `main activity stays open when bluetooth is enabled even before hid proxy connects`() {
+        val app = ApplicationProvider.getApplicationContext<SwiftHidApplication>()
+        shadowOf(app).grantPermissions(android.Manifest.permission.BLUETOOTH_CONNECT)
+        shadowOf(app.packageManager).setSystemFeature(
+            android.content.pm.PackageManager.FEATURE_BLUETOOTH,
+            true
+        )
+        val btManager = app.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager
+        val adapter = btManager.adapter
+        assertNotNull(adapter)
+        shadowOf(adapter).setEnabled(true)
+
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        assertFalse(activity.isFinishing)
+        assertTrue(app.connectionState is com.example.hid.ConnectionState.ReadyDisconnected)
+    }
+
+    @Test
+    fun `tapping connecting banner cancels immediately and stays open`() {
+        val app = ApplicationProvider.getApplicationContext<SwiftHidApplication>()
+        shadowOf(app).grantPermissions(android.Manifest.permission.BLUETOOTH_CONNECT)
+        shadowOf(app.packageManager).setSystemFeature(
+            android.content.pm.PackageManager.FEATURE_BLUETOOTH,
+            true
+        )
+        val btManager = app.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager
+        val adapter = btManager.adapter
+        assertNotNull(adapter)
+        shadowOf(adapter).setEnabled(true)
+
+        val activityController = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = activityController.get()
+        val remote = adapter.getRemoteDevice("AA:BB:CC:DD:EE:01")
+
+        app.hidController.hidAppCallback.onConnectionStateChanged(
+            remote,
+            android.bluetooth.BluetoothProfile.STATE_CONNECTING
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val inlineStatus = activity.findViewById<TextView>(R.id.connectInlineStatus)
+        assertEquals(View.VISIBLE, inlineStatus.visibility)
+        assertTrue(inlineStatus.isClickable)
+        assertTrue(app.connectionState is com.example.hid.ConnectionState.Connecting)
+
+        inlineStatus.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue(app.connectionState is com.example.hid.ConnectionState.ReadyDisconnected)
+        assertEquals(View.GONE, inlineStatus.visibility)
+    }
+
+    @Test
+    fun `connecting times out into error state and stop does not pause hid until destroyed`() {
+        val app = ApplicationProvider.getApplicationContext<SwiftHidApplication>()
+        shadowOf(app).grantPermissions(android.Manifest.permission.BLUETOOTH_CONNECT)
+        shadowOf(app.packageManager).setSystemFeature(
+            android.content.pm.PackageManager.FEATURE_BLUETOOTH,
+            true
+        )
+        val btManager = app.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager
+        val adapter = btManager.adapter
+        assertNotNull(adapter)
+        shadowOf(adapter).setEnabled(true)
+
+        val activityController = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val remote = adapter.getRemoteDevice("AA:BB:CC:DD:EE:02")
+
+        // Switching to Settings (onStop) keeps HID ready rather than pausing
+        activityController.pause().stop()
+        assertFalse(app.hidController.isPausedForBackground)
+
+        // Resuming and entering Connecting -> timeout after 12s produces Error
+        activityController.start().resume()
+        app.hidController.hidAppCallback.onConnectionStateChanged(
+            remote,
+            android.bluetooth.BluetoothProfile.STATE_CONNECTING
+        )
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(13))
+        assertTrue(app.connectionState is com.example.hid.ConnectionState.Error)
+
+        // Finishing and destroying activity pauses idle HID registration
+        activityController.get().finish()
+        activityController.pause().stop().destroy()
+        assertTrue(app.hidController.isPausedForBackground)
+    }
+
+    @Test
     fun `idle controller pauses hid registration when disconnected`() {
         val app = ApplicationProvider.getApplicationContext<SwiftHidApplication>()
         val controller = com.example.hid.BluetoothHidMouseController(

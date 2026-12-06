@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHidDevice
+import android.bluetooth.BluetoothHidDeviceAppQosSettings
 import android.bluetooth.BluetoothHidDeviceAppSdpSettings
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -21,7 +22,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 
 /**
- * Pure Android-framework (API 28+) BluetoothHidDevice controller for Windows 10/11 & Android hosts.
+ * Pure Android-framework (API 28+) BluetoothHidDevice controller for Windows, Linux & Android hosts.
  */
 class BluetoothHidMouseController(
     context: Context,
@@ -31,7 +32,6 @@ class BluetoothHidMouseController(
     private val appContext = context.applicationContext
     private val bluetoothManager =
         appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-    private val bluetoothAdapter: BluetoothAdapter? = bluetoothManager?.adapter
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile
@@ -53,13 +53,19 @@ class BluetoothHidMouseController(
     @Volatile private var hidDevice: BluetoothHidDevice? = null
     @Volatile private var connectedDevice: BluetoothDevice? = null
     @Volatile private var pendingConnectAddress: String? = null
+    @Volatile private var cancelledConnectAddress: String? = null
     @Volatile private var isAppRegistered = false
     @Volatile private var isBootProtocol = false
     @Volatile private var currentButtons = 0
     @Volatile private var currentConsumerKeys = 0
     private var receiverRegistered = false
     @Volatile private var userRequestedDisconnect = false
-    @Volatile private var isPausedForBackground = false
+    @Volatile
+    internal var isPausedForBackground = false
+        private set
+    private var connectTimeoutRunnable: Runnable? = null
+
+    private fun currentAdapter(): BluetoothAdapter? = bluetoothManager?.adapter
 
     private val bluetoothReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -121,7 +127,7 @@ class BluetoothHidMouseController(
 
     fun refreshAndEnsureInitialized() {
         isPausedForBackground = false
-        val adapter = bluetoothAdapter
+        val adapter = currentAdapter()
         if (adapter == null ||
             !appContext.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH)
         ) {
@@ -135,8 +141,16 @@ class BluetoothHidMouseController(
             return
         }
         if (!isBluetoothEnabled(adapter)) {
+            teardownHidProxy()
             publishState(ConnectionState.BluetoothDisabled)
             return
+        }
+
+        if (currentState is ConnectionState.BluetoothDisabled ||
+            currentState is ConnectionState.PermissionRequired ||
+            currentState is ConnectionState.Unsupported
+        ) {
+            publishReadyState()
         }
 
         val deviceProxy = hidDevice
@@ -218,7 +232,7 @@ class BluetoothHidMouseController(
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile?) {
             if (profile == BluetoothProfile.HID_DEVICE && proxy is BluetoothHidDevice) {
                 if (isPausedForBackground) {
-                    bluetoothAdapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, proxy)
+                    currentAdapter()?.closeProfileProxy(BluetoothProfile.HID_DEVICE, proxy)
                     return
                 }
                 hidDevice = proxy
@@ -228,10 +242,12 @@ class BluetoothHidMouseController(
 
         override fun onServiceDisconnected(profile: Int) {
             if (profile == BluetoothProfile.HID_DEVICE) {
+                cancelConnectTimeout()
                 hidDevice = null
                 isAppRegistered = false
                 connectedDevice = null
                 pendingConnectAddress = null
+                cancelledConnectAddress = null
                 currentButtons = 0
                 currentConsumerKeys = 0
                 isBootProtocol = false
@@ -247,17 +263,19 @@ class BluetoothHidMouseController(
         adapter.getProfileProxy(appContext, hidProfileListener, BluetoothProfile.HID_DEVICE)
     }
 
-    private val hidAppCallback = object : BluetoothHidDevice.Callback() {
+    internal val hidAppCallback = object : BluetoothHidDevice.Callback() {
             override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
                 isAppRegistered = registered
                 val deviceProxy = hidDevice ?: return
                 if (!registered) {
+                    cancelConnectTimeout()
                     connectedDevice = null
                     pendingConnectAddress = null
+                    cancelledConnectAddress = null
                     currentButtons = 0
                     currentConsumerKeys = 0
                     isBootProtocol = false
-                    if (bluetoothAdapter?.isEnabled == true && hasConnectPermission()) {
+                    if (currentAdapter()?.isEnabled == true && hasConnectPermission()) {
                         publishState(
                             ConnectionState.Error(
                                 message = "Could not register Bluetooth HID service.",
@@ -297,16 +315,37 @@ class BluetoothHidMouseController(
                 when (state) {
                     BluetoothProfile.STATE_CONNECTING -> {
                         userRequestedDisconnect = false
+                        cancelledConnectAddress = null
                         pendingConnectAddress = device.address
+                        val hostName = safeDeviceName(device)
+                        scheduleConnectTimeout(device.address, hostName)
                         publishState(
                             ConnectionState.Connecting(
-                                hostName = safeDeviceName(device),
+                                hostName = hostName,
                                 hostAddress = device.address
                             )
                         )
                     }
                     BluetoothProfile.STATE_CONNECTED -> {
+                        cancelConnectTimeout()
+                        if (cancelledConnectAddress == device.address && pendingConnectAddress == null) {
+                            cancelledConnectAddress = null
+                            userRequestedDisconnect = true
+                            val proxy = hidDevice
+                            if (proxy != null && hasConnectPermission()) {
+                                dispatchHidWork {
+                                    try {
+                                        proxy.disconnect(device)
+                                    } catch (_: SecurityException) {
+                                        // Ignored
+                                    }
+                                }
+                            }
+                            publishReadyState()
+                            return
+                        }
                         userRequestedDisconnect = false
+                        cancelledConnectAddress = null
                         pendingConnectAddress = null
                         connectedDevice = device
                         isBootProtocol = false
@@ -318,13 +357,19 @@ class BluetoothHidMouseController(
                         publishState(ConnectionState.Connected(hostName, device.address))
                     }
                     BluetoothProfile.STATE_DISCONNECTED -> {
+                        val wasMatchingPending = pendingConnectAddress == device.address
+                        val wasMatchingConnected = connectedDevice?.address == device.address
+                        if (cancelledConnectAddress == device.address) {
+                            cancelledConnectAddress = null
+                        }
                         val wasConnectingThisHost =
                             connectedDevice == null &&
-                                pendingConnectAddress == device.address &&
+                                wasMatchingPending &&
                                 !userRequestedDisconnect
-                        userRequestedDisconnect = false
 
-                        if (connectedDevice?.address == device.address || connectedDevice == null) {
+                        if (wasMatchingConnected || wasMatchingPending) {
+                            cancelConnectTimeout()
+                            userRequestedDisconnect = false
                             connectedDevice = null
                             pendingConnectAddress = null
                             currentButtons = 0
@@ -335,11 +380,17 @@ class BluetoothHidMouseController(
                             if (wasConnectingThisHost) {
                                 publishState(
                                     ConnectionState.Error(
-                                        message = "Could not open HID link with ${safeDeviceName(device)}. On Windows 11, set Bluetooth discovery to Advanced, forget on both PC & Phone, keep SwiftHID open, then pair & click Connect from Windows.",
+                                        message = "Could not open HID link with ${safeDeviceName(device)}. On Windows & Linux, forget old pairings on both PC & Phone, keep SwiftHID open while pairing (Windows 11: Advanced discovery), then tap Connect.",
                                         bondedHosts = loadBondedHosts()
                                     )
                                 )
                             } else {
+                                publishReadyState()
+                            }
+                        } else if (connectedDevice == null && pendingConnectAddress == null) {
+                            userRequestedDisconnect = false
+                            if (currentState is ConnectionState.Connecting) {
+                                cancelConnectTimeout()
                                 publishReadyState()
                             }
                         }
@@ -445,12 +496,20 @@ class BluetoothHidMouseController(
             "SwiftHID Mouse",
             "Wireless Mouse & Media Remote",
             "SwiftHID",
-            BluetoothHidDevice.SUBCLASS1_MOUSE,
+            BluetoothHidDevice.SUBCLASS1_COMBO,
             HidMouseDescriptor.REPORT_DESCRIPTOR
+        )
+        val bestEffortQos = BluetoothHidDeviceAppQosSettings(
+            BluetoothHidDeviceAppQosSettings.SERVICE_BEST_EFFORT,
+            800,
+            9,
+            9,
+            11250,
+            BluetoothHidDeviceAppQosSettings.MAX
         )
 
         val initiated = try {
-            deviceProxy.registerApp(sdpSettings, null, null, hidExecutor, hidAppCallback)
+            deviceProxy.registerApp(sdpSettings, bestEffortQos, bestEffortQos, hidExecutor, hidAppCallback)
         } catch (_: SecurityException) {
             publishState(ConnectionState.PermissionRequired)
             return
@@ -469,7 +528,8 @@ class BluetoothHidMouseController(
     @SuppressLint("MissingPermission")
     fun connect(hostAddress: String) {
         isPausedForBackground = false
-        val adapter = bluetoothAdapter ?: return
+        cancelledConnectAddress = null
+        val adapter = currentAdapter() ?: return
         val deviceProxy = hidDevice ?: run {
             refreshAndEnsureInitialized()
             return
@@ -502,7 +562,7 @@ class BluetoothHidMouseController(
         if (targetType == BluetoothDevice.DEVICE_TYPE_LE) {
             publishState(
                 ConnectionState.Error(
-                    message = "${safeDeviceName(target)} is paired over Bluetooth LE only. Forget it on both PC & Phone, set Windows 11 discovery to Advanced, keep SwiftHID open, and pair from Windows Bluetooth Settings.",
+                    message = "${safeDeviceName(target)} is paired over Bluetooth LE only. Forget it on both PC & Phone, keep SwiftHID open while pairing in system Bluetooth Settings (Windows 11: Advanced discovery), then connect.",
                     bondedHosts = loadBondedHosts()
                 )
             )
@@ -516,8 +576,10 @@ class BluetoothHidMouseController(
             return
         }
         if (existingState == BluetoothProfile.STATE_CONNECTED) {
+            cancelConnectTimeout()
             connectedDevice = target
             pendingConnectAddress = null
+            cancelledConnectAddress = null
             isBootProtocol = false
             currentButtons = 0
             currentConsumerKeys = 0
@@ -526,26 +588,32 @@ class BluetoothHidMouseController(
             publishState(ConnectionState.Connected(safeDeviceName(target), target.address))
             return
         }
+        val hostName = safeDeviceName(target)
         if (existingState == BluetoothProfile.STATE_CONNECTING) {
             pendingConnectAddress = target.address
-            publishState(ConnectionState.Connecting(safeDeviceName(target), target.address))
+            scheduleConnectTimeout(target.address, hostName)
+            publishState(ConnectionState.Connecting(hostName, target.address))
             return
         }
 
         userRequestedDisconnect = false
         pendingConnectAddress = target.address
-        publishState(ConnectionState.Connecting(safeDeviceName(target), target.address))
+        scheduleConnectTimeout(target.address, hostName)
+        publishState(ConnectionState.Connecting(hostName, target.address))
         val started = try {
             deviceProxy.connect(target)
         } catch (_: SecurityException) {
+            cancelConnectTimeout()
+            pendingConnectAddress = null
             publishState(ConnectionState.PermissionRequired)
-            false
+            return
         }
         if (!started) {
+            cancelConnectTimeout()
             pendingConnectAddress = null
             publishState(
                 ConnectionState.Error(
-                    message = "Unable to connect to ${safeDeviceName(target)}. Forget & re-pair from Windows while SwiftHID is open, or click Connect on Windows.",
+                    message = "Unable to connect to $hostName. Forget old pairings on both PC & Phone, keep SwiftHID open while pairing, then tap Connect on your PC or Phone.",
                     bondedHosts = loadBondedHosts()
                 )
             )
@@ -554,18 +622,66 @@ class BluetoothHidMouseController(
 
     @SuppressLint("MissingPermission")
     fun disconnect() {
-        val deviceProxy = hidDevice ?: return
-        val activeOrPending = connectedDevice ?: pendingConnectAddress?.let { addr ->
-            try {
-                bluetoothAdapter?.getRemoteDevice(addr)
-            } catch (_: Exception) {
-                null
+        cancelConnectTimeout()
+        val deviceProxy = hidDevice
+        val activeDevice = connectedDevice
+        if (activeDevice == null) {
+            val pendingAddr = pendingConnectAddress
+                ?: (currentState as? ConnectionState.Connecting)?.hostAddress
+            userRequestedDisconnect = true
+            cancelledConnectAddress = pendingAddr
+            pendingConnectAddress = null
+            currentButtons = 0
+            currentConsumerKeys = 0
+            isBootProtocol = false
+            accumulator.reset()
+            if (pendingAddr != null) {
+                mainHandler.postDelayed({
+                    if (cancelledConnectAddress == pendingAddr) {
+                        cancelledConnectAddress = null
+                    }
+                }, CANCEL_GUARD_MS)
             }
-        } ?: run {
-            publishReadyState()
+            if (deviceProxy != null && pendingAddr != null && hasConnectPermission()) {
+                val pendingTarget = try {
+                    currentAdapter()?.getRemoteDevice(pendingAddr)
+                } catch (_: Exception) {
+                    null
+                }
+                if (pendingTarget != null) {
+                    dispatchHidWork {
+                        try {
+                            deviceProxy.disconnect(pendingTarget)
+                        } catch (_: SecurityException) {
+                            // Ignored
+                        }
+                    }
+                }
+            }
+            if (currentState !is ConnectionState.BluetoothDisabled &&
+                currentState !is ConnectionState.PermissionRequired &&
+                currentState !is ConnectionState.Unsupported
+            ) {
+                publishReadyState()
+            }
             return
         }
-        if (!hasConnectPermission()) return
+
+        if (deviceProxy == null || !hasConnectPermission()) {
+            connectedDevice = null
+            pendingConnectAddress = null
+            currentButtons = 0
+            currentConsumerKeys = 0
+            isBootProtocol = false
+            accumulator.reset()
+            if (currentState !is ConnectionState.BluetoothDisabled &&
+                currentState !is ConnectionState.PermissionRequired &&
+                currentState !is ConnectionState.Unsupported
+            ) {
+                publishReadyState()
+            }
+            return
+        }
 
         userRequestedDisconnect = true
         val needButtonReset = currentButtons != 0
@@ -580,7 +696,7 @@ class BluetoothHidMouseController(
                 sendConsumerReportOnWorker(0)
             }
             try {
-                deviceProxy.disconnect(activeOrPending)
+                deviceProxy.disconnect(activeDevice)
             } catch (_: SecurityException) {
                 // Ignored
             }
@@ -754,7 +870,7 @@ class BluetoothHidMouseController(
 
     @SuppressLint("MissingPermission")
     fun loadBondedHosts(): List<BondedHost> {
-        val adapter = bluetoothAdapter ?: return emptyList()
+        val adapter = currentAdapter() ?: return emptyList()
         if (!hasConnectPermission()) return emptyList()
         val lastAddress = getLastConnectedAddress()
 
@@ -822,8 +938,63 @@ class BluetoothHidMouseController(
         }
     }
 
+    private fun scheduleConnectTimeout(hostAddress: String, hostName: String) {
+        cancelConnectTimeout()
+        val runnable = Runnable {
+            connectTimeoutRunnable = null
+            if (connectedDevice == null && pendingConnectAddress == hostAddress) {
+                userRequestedDisconnect = true
+                cancelledConnectAddress = hostAddress
+                pendingConnectAddress = null
+                currentButtons = 0
+                currentConsumerKeys = 0
+                isBootProtocol = false
+                accumulator.reset()
+                mainHandler.postDelayed({
+                    if (cancelledConnectAddress == hostAddress) {
+                        cancelledConnectAddress = null
+                    }
+                }, CANCEL_GUARD_MS)
+                val proxy = hidDevice
+                val adapter = currentAdapter()
+                val target = if (adapter != null && hasConnectPermission()) {
+                    try {
+                        adapter.getRemoteDevice(hostAddress)
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else {
+                    null
+                }
+                if (proxy != null && target != null) {
+                    dispatchHidWork {
+                        try {
+                            proxy.disconnect(target)
+                        } catch (_: SecurityException) {
+                            // Ignored
+                        }
+                    }
+                }
+                publishState(
+                    ConnectionState.Error(
+                        message = "Connection to $hostName timed out. Forget old pairings on both PC & Phone, keep SwiftHID open while pairing, then tap Connect.",
+                        bondedHosts = loadBondedHosts()
+                    )
+                )
+            }
+        }
+        connectTimeoutRunnable = runnable
+        mainHandler.postDelayed(runnable, CONNECT_TIMEOUT_MS)
+    }
+
+    private fun cancelConnectTimeout() {
+        connectTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        connectTimeoutRunnable = null
+    }
+
     @SuppressLint("MissingPermission")
     private fun teardownHidProxy() {
+        cancelConnectTimeout()
         try {
             if (hasConnectPermission()) {
                 connectedDevice?.let { hidDevice?.disconnect(it) }
@@ -832,7 +1003,7 @@ class BluetoothHidMouseController(
                 }
             }
             hidDevice?.let {
-                bluetoothAdapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, it)
+                currentAdapter()?.closeProfileProxy(BluetoothProfile.HID_DEVICE, it)
             }
         } catch (_: SecurityException) {
             // Ignored
@@ -840,6 +1011,7 @@ class BluetoothHidMouseController(
         hidDevice = null
         connectedDevice = null
         pendingConnectAddress = null
+        cancelledConnectAddress = null
         isAppRegistered = false
         isBootProtocol = false
         currentButtons = 0
@@ -848,6 +1020,7 @@ class BluetoothHidMouseController(
     }
 
     fun release() {
+        cancelConnectTimeout()
         if (receiverRegistered) {
             try {
                 appContext.unregisterReceiver(bluetoothReceiver)
@@ -858,5 +1031,10 @@ class BluetoothHidMouseController(
         }
         teardownHidProxy()
         hidExecutor.shutdownNow()
+    }
+
+    private companion object {
+        const val CONNECT_TIMEOUT_MS = 12_000L
+        const val CANCEL_GUARD_MS = 5_000L
     }
 }

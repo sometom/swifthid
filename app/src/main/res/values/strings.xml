@@ -7,7 +7,7 @@
     <string name="notification_channel_name">Active mouse connection</string>
     <string name="notification_connected_text">Connected to %1$s</string>
 
-    <string name="windows_pair_tip">Windows 11/10: set Bluetooth devices discovery to Advanced, remove old pairings on both PC &amp; Phone, keep SwiftHID open, and pair from Windows Bluetooth Settings.</string>
+    <string name="windows_pair_tip">Windows &amp; Linux: forget old pairings on both PC &amp; Phone, keep SwiftHID open while pairing in Bluetooth Settings (Windows 11: Advanced discovery), then tap to connect.</string>
     <string name="section_paired_devices">Connect to device</string>
 
     <string name="cd_trackpad">Bluetooth mouse touch trackpad</string>
@@ -19,6 +19,6 @@
     <string name="cd_right_click">Right click or double tap to play or pause</string>
 
     <string name="sheet_empty_title">No paired devices found</string>
-    <string name="sheet_empty_body">Pair your Windows PC or Android host from system Bluetooth Settings while SwiftHID is open.</string>
+    <string name="sheet_empty_body">Pair your Windows, Linux, or Android host from system Bluetooth Settings while SwiftHID stays open.</string>
     <string name="badge_last_used">Last used</string>
 </resources>

@@ -98,6 +98,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        appSession.refreshBluetoothState()
         syncLockScreenVisibility(appSession.connectionState is ConnectionState.Connected)
         appSession.setStateListener { renderState(it) }
     }
@@ -117,9 +118,6 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         appSession.setStateListener(null)
-        if (!isChangingConfigurations) {
-            appSession.pauseHidIfIdle()
-        }
         super.onStop()
     }
 
@@ -128,6 +126,7 @@ class MainActivity : Activity() {
         if (isFinishing && !isChangingConfigurations) {
             syncLockScreenVisibility(false)
             appSession.disconnect()
+            appSession.pauseHidIfIdle()
         }
         super.onDestroy()
     }
@@ -477,7 +476,7 @@ class MainActivity : Activity() {
         val activeColor = ThemeColors.resolveColor(this, R.attr.colorPrimary, 0xFF67D4F5.toInt())
 
         if (state is ConnectionState.BluetoothDisabled) {
-            if (!exitingForBluetoothOff) {
+            if (!exitingForBluetoothOff && !isFinishing) {
                 exitingForBluetoothOff = true
                 Toast.makeText(this, R.string.toast_bt_off_exit, Toast.LENGTH_SHORT).show()
                 finish()

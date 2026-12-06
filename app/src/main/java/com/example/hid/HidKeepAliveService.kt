@@ -51,7 +51,10 @@ class HidKeepAliveService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        (application as? SwiftHidApplication)?.disconnect()
+        (application as? SwiftHidApplication)?.apply {
+            disconnect()
+            pauseHidIfIdle()
+        }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
         super.onTaskRemoved(rootIntent)
